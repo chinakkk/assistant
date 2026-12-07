@@ -21,7 +21,7 @@
 ```
 Быстрая команда iPhone → repository_dispatch в репозиторий данных человека
   → его .github/workflows/assistant.yml (тонкий, из шаблона assistant-template) → checkout этого кода в .assistant/
-  → actions/run: scripts/build_agent.py собирает агента → claude -p → коммит в данные → ответ в Telegram
+  → actions/run: scripts/build_agent.py собирает агента → claude -p или gemini -p (AI_ENGINE) → коммит → ответ в Telegram
 ```
 
 `scripts/build_agent.py` = `agent/instructions.md` (ядро) + строки таблицы сценариев из `addon.json` включённых
@@ -64,6 +64,8 @@
   сценарий так, чтобы его можно было дополнить, а не переписать.
 - Агент не может переспросить и работает за одну команду: всё неоднозначное — разумным выбором и пометкой в ответе.
 - Экономь шаги агента: одна команда = как можно меньше вызовов инструментов.
+- Сценарий должен работать на обоих движках (Claude Code и Gemini CLI): инструменты называй как в Claude
+  (Read, Write, Edit, Glob, Grep, WebSearch, WebFetch) — для Gemini сборщик даёт таблицу соответствия.
 
 ## Личные настройки человека (в его репозитории данных, не здесь)
 
