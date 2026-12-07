@@ -34,8 +34,16 @@
       "Write(.assistant/**)",
       "Edit(.github/**)",
       "Write(.github/**)",
-      "Edit(98 ⚙️ Настройки/**)",
-      "Write(98 ⚙️ Настройки/**)"
+      "Edit(98 ⚙️ Настройки/Дополнения.md)",
+      "Write(98 ⚙️ Настройки/Дополнения.md)",
+      "Edit(98 ⚙️ Настройки/Правила.md)",
+      "Write(98 ⚙️ Настройки/Правила.md)",
+      "Edit(98 ⚙️ Настройки/README.md)",
+      "Write(98 ⚙️ Настройки/README.md)",
+      "Edit(98 ⚙️ Настройки/Контакты Telegram.json)",
+      "Write(98 ⚙️ Настройки/Контакты Telegram.json)",
+      "Edit(98 ⚙️ Настройки/mcp.json)",
+      "Write(98 ⚙️ Настройки/mcp.json)"
     ]
   },
   "enableAllProjectMcpServers": true
