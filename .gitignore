@@ -1,0 +1,8 @@
+.env
+.env.*
+node_modules/
+.DS_Store
+.claude/settings.local.json
+.outbox/
+__pycache__/
+*.session

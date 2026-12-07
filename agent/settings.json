@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "WebSearch",
+      "WebFetch",
+      "Bash(date:*)",
+      "Bash(ls:*)",
+      "Bash(mkdir:*)",
+      "Bash(mv:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git commit:*)",
+      "Bash(curl:*)",
+      "Bash(env:*)",
+      "Bash(printenv:*)",
+      "Edit(99 🔧 Служебное/log/**)",
+      "Write(99 🔧 Служебное/log/**)",
+      "Edit(99 🔧 Служебное/runs/**)",
+      "Write(99 🔧 Служебное/runs/**)",
+      "Edit(99 🔧 Служебное/usage/**)",
+      "Write(99 🔧 Служебное/usage/**)",
+      "Read(99 🔧 Служебное/runs/**)",
+      "Read(99 🔧 Служебное/usage/**)",
+      "Edit(.assistant/**)",
+      "Write(.assistant/**)",
+      "Edit(.github/**)",
+      "Write(.github/**)",
+      "Edit(98 ⚙️ Настройки/**)",
+      "Write(98 ⚙️ Настройки/**)"
+    ]
+  },
+  "enableAllProjectMcpServers": true
+}

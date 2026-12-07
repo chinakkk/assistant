@@ -1,0 +1,61 @@
+name: Ассистент — фоновые задачи
+description: >
+  Раз в день (вызывается из workflow в репозитории данных): курсы — без нейросети (scripts/watch.py),
+  задачи type=ai — запуск ассистента через repository_dispatch. Данные — в корне, код — в .assistant/.
+inputs:
+  secrets: {description: "toJSON(secrets) репозитория данных", required: true}
+  vars: {description: "toJSON(vars) репозитория данных", default: "{}"}
+
+runs:
+  using: composite
+  steps:
+    - name: Проверить курсы и собрать фоновые задачи
+      shell: bash
+      env:
+        TZ: ${{ fromJSON(inputs.vars).ASSISTANT_TZ || 'Asia/Almaty' }}
+        AI_TASKS_FILE: ${{ runner.temp }}/ai_tasks.json
+      run: python3 .assistant/scripts/watch.py > "$RUNNER_TEMP/bot.txt"
+
+    - name: Запустить ассистента по фоновым задачам
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        F="$RUNNER_TEMP/ai_tasks.json"
+        [ -s "$F" ] || { echo "Фоновых задач на сегодня нет"; exit 0; }
+        jq -c '.[]' "$F" | while read -r task; do
+          jq -n --argjson t "$task" '{event_type: "cmd", client_payload: {text: $t, background: "1"}}' \
+            | gh api -X POST "repos/${{ github.repository }}/dispatches" --input -
+        done
+
+    - name: Подготовить Python для Telegram
+      if: hashFiles('.outbox/telegram.json') != ''
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Сообщения от имени владельца
+      if: hashFiles('.outbox/telegram.json') != ''
+      shell: bash
+      env:
+        TG_API_ID: ${{ fromJSON(inputs.secrets).TG_API_ID }}
+        TG_API_HASH: ${{ fromJSON(inputs.secrets).TG_API_HASH }}
+        TG_SESSION: ${{ fromJSON(inputs.secrets).TG_SESSION }}
+      run: |
+        pip install -q "telethon>=1.36,<2"
+        python3 .assistant/scripts/tg.py send-outbox .outbox/telegram.json >> "$RUNNER_TEMP/bot.txt"
+        rm -rf .outbox
+
+    - name: Уведомить владельца
+      shell: bash
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ fromJSON(inputs.secrets).TELEGRAM_CHAT_ID }}
+      run: |
+        [ -s "$RUNNER_TEMP/bot.txt" ] || { echo "Скачков нет"; exit 0; }
+        .assistant/scripts/telegram.sh "$(cat "$RUNNER_TEMP/bot.txt")"
+
+    - name: Сохранить состояние наблюдений
+      shell: bash
+      run: |
+        .assistant/scripts/commit_data.sh "watch: проверка курсов"
