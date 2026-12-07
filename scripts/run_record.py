@@ -35,7 +35,16 @@ CSV_FIELDS = [
 def secrets() -> list[str]:
     vals = [v for k, v in os.environ.items() if k.startswith("SCRUB_") and k != "SCRUB_JSON"]
     try:  # SCRUB_JSON — toJSON(secrets): все секреты репозитория
-        vals += [v for v in json.loads(os.environ.get("SCRUB_JSON") or "{}").values() if isinstance(v, str)]
+        for v in json.loads(os.environ.get("SCRUB_JSON") or "{}").values():
+            if not isinstance(v, str):
+                continue
+            vals.append(v)
+            try:  # секрет-JSON (например, вход Gemini) — вырезать и значения внутри
+                inner = json.loads(v)
+                if isinstance(inner, dict):
+                    vals += [x for x in inner.values() if isinstance(x, str)]
+            except ValueError:
+                pass
     except ValueError:
         pass
     return sorted({v for v in vals if len(v) >= 8}, key=len, reverse=True)

@@ -53,21 +53,32 @@ case "$ENGINE" in
       > "$RUNNER_TEMP/claude.jsonl"
     ;;
   gemini)
-    export GEMINI_API_KEY="${GEMINI_API_KEY:-$(secret GEMINI_API_KEY)}"
-    unset SECRETS_JSON
     GHOME="${GEMINI_HOME:-$HOME}/.gemini"
     mkdir -p "$GHOME" && cp -r "$AGENT_DIR/gemini/." "$GHOME/"
+    # Вход: подписка Google (AI Pro/Ultra или бесплатный Google-аккаунт) — файл oauth_creds.json после «gemini» →
+    # «Sign in with Google» на компьютере, в секрете GEMINI_OAUTH_CREDS; иначе — ключ GEMINI_API_KEY.
+    CREDS="$(secret GEMINI_OAUTH_CREDS)"
+    if [ -n "$CREDS" ]; then
+      (umask 077; printf '%s' "$CREDS" > "$GHOME/oauth_creds.json")
+      jq '.security.auth.selectedType = "oauth-personal"' "$GHOME/settings.json" > "$GHOME/s.tmp" && mv "$GHOME/s.tmp" "$GHOME/settings.json"
+      P="$(secret GOOGLE_CLOUD_PROJECT)"; [ -n "$P" ] && export GOOGLE_CLOUD_PROJECT="$P"
+      unset GEMINI_API_KEY; AUTH="аккаунт Google"
+    else
+      export GEMINI_API_KEY="${GEMINI_API_KEY:-$(secret GEMINI_API_KEY)}"; AUTH="ключ API"
+    fi
+    unset SECRETS_JSON CREDS
     MODEL_ARGS=()
     MODEL="${GEMINI_MODEL:-}"
     [ -z "$MODEL" ] && [ -n "$HEAVY" ] && MODEL="${GEMINI_HEAVY_MODEL:-}"
     [ -n "$MODEL" ] && MODEL_ARGS=(--model "$MODEL")
-    echo "Движок: Gemini, модель: ${MODEL:-по умолчанию}"
+    echo "Движок: Gemini ($AUTH), модель: ${MODEL:-по умолчанию}"
     gemini -p "$PROMPT" "${MODEL_ARGS[@]}" \
       --approval-mode yolo \
       --skip-trust \
       --output-format stream-json \
-      > "$RUNNER_TEMP/gemini.jsonl"
-    python3 .assistant/scripts/gemini_stream.py "$RUNNER_TEMP/gemini.jsonl" > "$RUNNER_TEMP/claude.jsonl"
+      > "$RUNNER_TEMP/gemini.jsonl" 2> "$RUNNER_TEMP/gemini.err"
+    tail -n 30 "$RUNNER_TEMP/gemini.err" >&2
+    python3 .assistant/scripts/gemini_stream.py "$RUNNER_TEMP/gemini.jsonl" "$RUNNER_TEMP/gemini.err" > "$RUNNER_TEMP/claude.jsonl"
     ;;
   *) echo "::error::AI_ENGINE=$ENGINE: поддерживаются claude и gemini"; exit 1 ;;
 esac

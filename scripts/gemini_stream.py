@@ -2,9 +2,10 @@
 """Переводит журнал Gemini CLI (--output-format stream-json) в формат Claude Code stream-json,
 чтобы ответ, расшифровка прогона и расход (run_record.py) работали одинаково для обоих движков.
 
-Использование: gemini_stream.py gemini.jsonl > claude.jsonl
+Использование: gemini_stream.py gemini.jsonl [stderr.txt] > claude.jsonl
 """
 import json
+import re
 import sys
 
 # Инструменты Gemini → имена, как у Claude (сценарии и run_record.py ориентируются на них).
@@ -15,7 +16,20 @@ NAMES = {
 }
 
 
-def main(path: str) -> None:
+def why(err_path: str | None) -> str:
+    """Последняя осмысленная строка stderr — причина, если Gemini упал без итога."""
+    try:
+        lines = [re.sub(r"\x1b\[[0-9;]*m", "", s).strip() for s in open(err_path, encoding="utf-8", errors="replace")]
+    except (OSError, TypeError):
+        return ""
+    lines = [s for s in lines if s and "256-color" not in s and not s.startswith("at ")]
+    msg = next((s for s in reversed(lines) if "authoriz" in s.lower() or "error" in s.lower()), lines[-1] if lines else "")
+    if "Manual authorization is required" in msg:
+        return "Gemini: вход в аккаунт Google устарел — заново войди на компьютере и обнови секрет GEMINI_OAUTH_CREDS"
+    return f"Gemini: {msg[:300]}" if msg else ""
+
+
+def main(path: str, err_path: str | None = None) -> None:
     out = []
     text, last_text, turns, model = [], "", 0, ""
     n = 0
@@ -72,11 +86,11 @@ def main(path: str) -> None:
             })
     if not out or out[-1].get("type") != "result":  # упал без итога
         flush()
-        out.append({"type": "result", "subtype": "error", "is_error": True, "result": "Gemini завершился без ответа",
+        out.append({"type": "result", "subtype": "error", "is_error": True, "result": why(err_path) or "Gemini завершился без ответа",
                     "num_turns": turns + 1, "duration_ms": 0, "total_cost_usd": 0, "modelUsage": {}})
     for o in out:
         print(json.dumps(o, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
