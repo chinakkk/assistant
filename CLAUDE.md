@@ -49,6 +49,9 @@ iPhone (Быстрая команда «Идея») → `repository_dispatch` в
 - `--exclude-dynamic-system-prompt-sections`: одинаковый системный промпт у всех запусков → кэш между запусками.
 - Снимок репозитория в промпте → меньше шагов. Инструкция «независимые действия — параллельно в одном шаге».
 - Модель по задаче: Sonnet для рутинных команд, Opus + субагенты (Agent) для развёрнутых статей.
+- Движок — переменная `AI_ENGINE` в данных: `claude` (по умолчанию) или `gemini` (`GEMINI_API_KEY`). Запуск обоих —
+  `scripts/run_agent.sh`; журнал Gemini переводится в формат Claude (`scripts/gemini_stream.py`), настройки Gemini
+  (`~/.gemini`: GEMINI.md, settings.json, policies/) собирает `build_agent.py`.
 
 | Команда | Было | Стало |
 |---|---|---|

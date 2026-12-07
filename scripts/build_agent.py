@@ -4,7 +4,8 @@
 Использование: build_agent.py OUT_DIR   (запускать из корня репозитория данных или с DATA_DIR)
 Окружение: DATA_DIR — репозиторий данных (по умолчанию текущая папка);
            DATA_REPO — owner/name репозитория данных (для ссылок на заметки), по умолчанию GITHUB_REPOSITORY.
-Пишет в OUT_DIR: instructions.md (системный промпт), mcp.json, settings.json, env.txt (нужные MCP ключи); печатает включённые дополнения.
+Пишет в OUT_DIR: instructions.md (системный промпт), mcp.json, settings.json, env.txt (нужные MCP ключи),
+           gemini/ (settings.json, GEMINI.md, policies/ — для AI_ENGINE=gemini, кладётся в ~/.gemini); печатает включённые дополнения.
 
 Личные настройки — папка `98 ⚙️ Настройки/` в репозитории данных (всё необязательно):
   Правила.md          — личные правила: добавляются в конец инструкций;
@@ -74,6 +75,45 @@ def enabled(addons: dict[str, dict], personal: Path) -> list[str]:
     return [i for i, a in addons.items() if choice.get(i, a.get("default", True))]
 
 
+GEMINI_NOTE = """# Движок: Gemini CLI
+
+Ниже — инструкции ассистента. В них и в сценариях инструменты названы как в Claude Code; у тебя это:
+Read → read_file, Write → write_file, Edit → replace, Glob → glob, Grep → grep_search,
+WebSearch → google_web_search, WebFetch → web_fetch. Агентов-помощников (Agent) нет — делай сам.
+Ты не программист в проекте: не изучай код в `.assistant/`, кроме сценариев из таблицы, и не предлагай правки кода.
+Последнее сообщение — только ответ владельцу.
+
+"""
+
+# Куда агенту нельзя писать (как deny в agent/settings.json для Claude).
+PROTECTED = r"(\.assistant/|98 ⚙️ Настройки/|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)"
+
+
+def write_gemini(out: Path, instructions: str, servers: dict) -> None:
+    """Настройки для Gemini CLI: кладутся в ~/.gemini/ на раннере (settings.json, GEMINI.md, policies/)."""
+    (out / "policies").mkdir(parents=True, exist_ok=True)
+    (out / "GEMINI.md").write_text(GEMINI_NOTE + instructions, encoding="utf-8")
+    settings = {
+        "mcpServers": servers,
+        "tools": {"core": ["read_file", "read_many_files", "write_file", "replace", "glob", "grep_search",
+                           "list_directory", "google_web_search", "web_fetch"]},
+        "model": {"maxSessionTurns": 80},
+        "security": {"auth": {"selectedType": "gemini-api-key"}, "folderTrust": {"enabled": False}},
+        "privacy": {"usageStatisticsEnabled": False},
+        "general": {"checkpointing": {"enabled": False}},
+    }
+    (out / "settings.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "policies" / "assistant.toml").write_text(
+        "# Агенту нельзя менять код, настройки и журналы (как deny у Claude).\n"
+        "[[rule]]\n"
+        'toolName = ["write_file", "replace"]\n'
+        f"argsPattern = '\"file_path\":\"[^\"]*{PROTECTED}'\n"
+        'decision = "deny"\n'
+        "priority = 900\n",
+        encoding="utf-8",
+    )
+
+
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
@@ -140,6 +180,8 @@ def main() -> None:
     settings = json.loads((CODE / "agent" / "settings.json").read_text(encoding="utf-8"))
     settings["permissions"]["allow"] += [f"mcp__{s}" for s in servers if f"mcp__{s}" not in settings["permissions"]["allow"]]
     (out / "settings.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    write_gemini(out / "gemini", text, servers)
 
     print("Дополнения:", ", ".join(on) or "—")
     if refine or own:
