@@ -13,6 +13,7 @@
                         дополнения (`default` в addon.json); нет файла — все дополнения по умолчанию;
   Сценарии/<X>.md     — X = название или id дополнения → личные уточнения к нему; иначе — свой сценарий
                         (строка таблицы — из front matter `intent:` и `examples:`, иначе из заголовка);
+                        `выключено: да` в front matter — не применять. Пишет их сам агент по «научись» (learn.md);
   mcp.json            — свои MCP-серверы ({"mcpServers": {...}}), ключи — в секретах своего GitHub.
 """
 from __future__ import annotations
@@ -99,8 +100,8 @@ GEMINI_NOTE = """# Движок: Gemini CLI — как работать
 
 """
 
-# Куда агенту нельзя писать (как deny в agent/settings.json для Claude).
-PROTECTED = r"(\.assistant/|98 ⚙️ Настройки/|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)"
+# Куда агенту нельзя писать (как deny в agent/settings.json для Claude); в «98 ⚙️ Настройки/Сценарии/» — можно.
+PROTECTED = r'(\.assistant/|98 ⚙️ Настройки/[^/"]*"|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)'
 
 
 def write_gemini(out: Path, instructions: str, servers: dict) -> None:
@@ -142,11 +143,13 @@ def main() -> None:
     own: list[tuple[str, str, Path]] = []
     names = {key(a["title"]): i for i, a in addons.items()} | {key(i): i for i in addons}
     for f in sorted((personal / "Сценарии").glob("*.md")) if (personal / "Сценарии").is_dir() else []:
+        meta, body = front_matter(f.read_text(encoding="utf-8"))
+        if key(meta.get("выключено", "")) in ("да", "true", "yes"):
+            continue
         i = names.get(key(f.stem))
         if i:
             refine[i] = f
             continue
-        meta, body = front_matter(f.read_text(encoding="utf-8"))
         h = re.search(r"^#\s+(.+)$", body, re.M)
         own.append((meta.get("intent") or (h.group(1) if h else f.stem), meta.get("examples", ""), f))
 
@@ -161,6 +164,8 @@ def main() -> None:
 
     text = (CODE / "agent" / "instructions.md").read_text(encoding="utf-8")
     text = text.replace(MARK, "\n".join(rows)) if rows else text.replace(MARK + "\n", "")
+    titles = ", ".join(f"«{addons[i]['title']}»" for i in on)
+    text = text.replace("\n## Формат ответа", f"\nНазвания дополнений (для личных уточнений в `{SETTINGS}/Сценарии/<Название>.md`): {titles}.\n\n## Формат ответа", 1)
     repo = os.environ.get("DATA_REPO") or os.environ.get("GITHUB_REPOSITORY") or "OWNER/DATA"
     text = text.replace("{DATA_URL}", f"https://github.com/{repo}/blob/main")
     off = [a for i, a in addons.items() if i not in on]
