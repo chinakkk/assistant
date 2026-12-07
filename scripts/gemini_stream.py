@@ -34,12 +34,15 @@ def main(path: str, err_path: str | None = None) -> None:
     text, last_text, turns, model = [], "", 0, ""
     n = 0
 
+    any_text = ""  # последний непустой текст: если Gemini ответил до последнего действия, ответ не теряется
+
     def flush() -> None:
-        nonlocal text, last_text, n
+        nonlocal text, last_text, n, any_text
         s = "".join(text)
         if s.strip():
             n += 1
             out.append({"type": "assistant", "message": {"id": f"g{n}", "content": [{"type": "text", "text": s}]}})
+            any_text = s
         last_text = s
         text = []
 
@@ -80,7 +83,7 @@ def main(path: str, err_path: str | None = None) -> None:
             ok = e.get("status") == "success"
             out.append({
                 "type": "result", "subtype": "success" if ok else "error", "is_error": not ok,
-                "result": last_text.strip() if ok else (e.get("error") or {}).get("message", "Ошибка Gemini"),
+                "result": (last_text.strip() or any_text.strip()) if ok else (e.get("error") or {}).get("message", "Ошибка Gemini"),
                 "num_turns": turns + 1, "duration_ms": stats.get("duration_ms", 0), "total_cost_usd": 0,
                 "modelUsage": usage,
             })

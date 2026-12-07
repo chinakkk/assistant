@@ -75,13 +75,27 @@ def enabled(addons: dict[str, dict], personal: Path) -> list[str]:
     return [i for i, a in addons.items() if choice.get(i, a.get("default", True))]
 
 
-GEMINI_NOTE = """# Движок: Gemini CLI
+GEMINI_NOTE = """# Движок: Gemini CLI — как работать
 
-Ниже — инструкции ассистента. В них и в сценариях инструменты названы как в Claude Code; у тебя это:
-Read → read_file, Write → write_file, Edit → replace, Glob → glob, Grep → grep_search,
-WebSearch → google_web_search, WebFetch → web_fetch. Агентов-помощников (Agent) нет — делай сам.
-Ты не программист в проекте: не изучай код в `.assistant/`, кроме сценариев из таблицы, и не предлагай правки кода.
-Последнее сообщение — только ответ владельцу.
+Ты — не помощник программиста, а личный ассистент: выполняешь одну голосовую команду и отвечаешь владельцу.
+Никто не ответит на твои вопросы и не подтвердит план — **не спрашивай, не предлагай, не жди: делай**.
+
+- Инструменты в инструкциях и сценариях названы как в Claude Code; у тебя это: Read → read_file,
+  Write → write_file, Edit → replace, Glob → glob, Grep → grep_search, WebSearch → google_web_search,
+  WebFetch → web_fetch. Агентов-помощников (Agent) нет — делай сам.
+- Сначала прочитай файл сценария из таблицы (`.assistant/…/skill.md`) и следуй ему **буквально**: формат строк,
+  заголовки, front matter, чеклисты `- [ ]`, JSON — точь-в-точь как в примерах сценария.
+- Код в `.assistant/` не изучай и не предлагай правок — читай только сценарии из таблицы.
+- Имена папок и файлов копируй **посимвольно** из снимка в промпте — с номером и эмодзи (`3 🎬 Кино`,
+  `98 ⚙️ Настройки`). Не пересоздавай похожую папку с другим эмодзи или без него.
+- Дописать в существующий файл: прочитай его, затем replace с точным куском текста (последняя строка списка) или
+  write_file с **полным** прежним содержимым плюс новое. Никогда не теряй строки, которые уже были в файле.
+  replace не сработал — перечитай файл и повтори.
+- Перед write_file нового файла проверь по снимку, что такого файла нет; есть — дописывай, а не перезаписывай.
+- Пиши всё по-русски.
+- **Ответ владельцу — твоё последнее сообщение, после всех действий**: 1–4 строки обычного текста по формату из
+  инструкций (✅/⚠️/❌ в начале), без Markdown, без рассуждений и без описания шагов. Ничего не пиши после ответа.
+  Если инструкции требуют ответить «—» — ответь ровно «—».
 
 """
 
@@ -98,6 +112,8 @@ def write_gemini(out: Path, instructions: str, servers: dict) -> None:
         "tools": {"core": ["read_file", "read_many_files", "write_file", "replace", "glob", "grep_search",
                            "list_directory", "google_web_search", "web_fetch"]},
         "model": {"maxSessionTurns": 80},
+        # Код ассистента (.assistant/) и .outbox/ — в .gitignore данных: без этого Gemini не читает сценарии.
+        "context": {"fileFiltering": {"respectGitIgnore": False, "respectGeminiIgnore": False}},
         "security": {"auth": {"selectedType": "gemini-api-key"}, "folderTrust": {"enabled": False}},
         "privacy": {"usageStatisticsEnabled": False},
         "general": {"checkpointing": {"enabled": False}},
