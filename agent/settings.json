@@ -43,7 +43,9 @@
       "Edit(98 ⚙️ Настройки/Контакты Telegram.json)",
       "Write(98 ⚙️ Настройки/Контакты Telegram.json)",
       "Edit(98 ⚙️ Настройки/mcp.json)",
-      "Write(98 ⚙️ Настройки/mcp.json)"
+      "Write(98 ⚙️ Настройки/mcp.json)",
+      "Edit(0 🕘 История/**)",
+      "Write(0 🕘 История/**)"
     ]
   },
   "enableAllProjectMcpServers": true
