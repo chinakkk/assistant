@@ -6,6 +6,16 @@
 set -uo pipefail
 ENGINE="${AI_ENGINE:-claude}"
 AGENT_DIR="$RUNNER_TEMP/agent"
+
+# Отмена голосом: «…отмена» / «…отбой» в последних словах — владелец передумал на ходу. Агента не запускаем:
+# по тексту без пунктуации отмену легко принять за часть команды (а запуск ещё и тратит лимиты).
+if [ -z "${BACKGROUND:-}" ] && python3 .assistant/scripts/cancel.py; then
+  echo "Команда отменена владельцем — агент не запускается"
+  echo "🚫 Отменено — ничего не сделал" > "$RUNNER_TEMP/reply.txt"
+  [ -n "${GITHUB_OUTPUT:-}" ] && echo "cancelled=true" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+
 python3 .assistant/scripts/build_agent.py "$AGENT_DIR" || exit 1
 
 SJ="${SECRETS_JSON:-}"; [ -n "$SJ" ] || SJ='{}'   # не экспортируется: агенту не виден

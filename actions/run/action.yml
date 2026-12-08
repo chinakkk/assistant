@@ -104,7 +104,7 @@ runs:
         printf '| %s | %s | %s |\n' "$(date '+%Y-%m-%d %H:%M')" "$TEXT" "$RESULT" >> "$LOG"
 
     - name: Сохранить прогон и расход токенов
-      if: always() && steps.claude.outcome != 'skipped'
+      if: always() && steps.claude.outcome != 'skipped' && steps.claude.outputs.cancelled != 'true'
       shell: bash
       env:
         CMD_TEXT: ${{ inputs.text }}
