@@ -101,7 +101,7 @@ GEMINI_NOTE = """# Движок: Gemini CLI — как работать
 """
 
 # Куда агенту нельзя писать (как deny в agent/settings.json для Claude); в «98 ⚙️ Настройки/Сценарии/» — можно.
-PROTECTED = r'(\.assistant/|98 ⚙️ Настройки/[^/"]*"|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)'
+PROTECTED = r'(\.assistant/|0 🕘 История/|98 ⚙️ Настройки/[^/"]*"|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)'
 
 
 def write_gemini(out: Path, instructions: str, servers: dict) -> None:
@@ -110,8 +110,10 @@ def write_gemini(out: Path, instructions: str, servers: dict) -> None:
     (out / "GEMINI.md").write_text(GEMINI_NOTE + instructions, encoding="utf-8")
     settings = {
         "mcpServers": servers,
+        # Shell — только mv и mkdir (перенос заметок); Gemini сам проверяет, что команда не склеена с другими.
         "tools": {"core": ["read_file", "read_many_files", "write_file", "replace", "glob", "grep_search",
-                           "list_directory", "google_web_search", "web_fetch"]},
+                           "list_directory", "google_web_search", "web_fetch",
+                           "run_shell_command(mv)", "run_shell_command(mkdir)"]},
         "model": {"maxSessionTurns": 80},
         # Код ассистента (.assistant/) и .outbox/ — в .gitignore данных: без этого Gemini не читает сценарии.
         "context": {"fileFiltering": {"respectGitIgnore": False, "respectGeminiIgnore": False}},
@@ -140,11 +142,15 @@ def main() -> None:
 
     # Личные сценарии: уточнения к дополнениям и свои.
     refine: dict[str, Path] = {}
+    notes_refine: Path | None = None
     own: list[tuple[str, str, Path]] = []
     names = {key(a["title"]): i for i, a in addons.items()} | {key(i): i for i in addons}
     for f in sorted((personal / "Сценарии").glob("*.md")) if (personal / "Сценарии").is_dir() else []:
         meta, body = front_matter(f.read_text(encoding="utf-8"))
         if key(meta.get("выключено", "")) in ("да", "true", "yes"):
+            continue
+        if key(f.stem) == "заметки":  # уточнения к ядру: куда класть заметки
+            notes_refine = f
             continue
         i = names.get(key(f.stem))
         if i:
@@ -164,7 +170,10 @@ def main() -> None:
 
     text = (CODE / "agent" / "instructions.md").read_text(encoding="utf-8")
     text = text.replace(MARK, "\n".join(rows)) if rows else text.replace(MARK + "\n", "")
-    titles = ", ".join(f"«{addons[i]['title']}»" for i in on)
+    if notes_refine:
+        t_notes = "`.assistant/agent/skills/notes.md`"
+        text = text.replace(t_notes + " |", f"{t_notes} + личное `{rel(notes_refine)}` |", 1)
+    titles = ", ".join(["«Заметки»"] + [f"«{addons[i]['title']}»" for i in on])
     text = text.replace("\n## Формат ответа", f"\nНазвания дополнений (для личных уточнений в `{SETTINGS}/Сценарии/<Название>.md`): {titles}.\n\n## Формат ответа", 1)
     repo = os.environ.get("DATA_REPO") or os.environ.get("GITHUB_REPOSITORY") or "OWNER/DATA"
     text = text.replace("{DATA_URL}", f"https://github.com/{repo}/blob/main")

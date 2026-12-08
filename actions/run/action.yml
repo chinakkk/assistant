@@ -80,6 +80,18 @@ runs:
         { cat "$RUNNER_TEMP/sent.txt"; [ -n "$AGENT" ] && [ "$AGENT" != "—" ] && printf '\n%s\n' "$AGENT"; true; } > "$RUNNER_TEMP/reply.new"
         mv "$RUNNER_TEMP/reply.new" "$RUNNER_TEMP/reply.txt"
 
+    # «0 🕘 История/История.md»: номер, команда и какие заметки созданы/изменены/перенесены (номер — в ответ).
+    - name: История записей
+      id: history
+      if: success() && inputs.silent != 'true'
+      shell: bash
+      env:
+        CMD_TEXT: ${{ inputs.text }}
+      run: |
+        N="$(python3 .assistant/scripts/history.py || true)"
+        echo "Запись истории: ${N:-нет изменений}"
+        echo "n=$N" >> "$GITHUB_OUTPUT"
+
     - name: Записать команду в журнал
       if: always() && steps.claude.outcome != 'skipped' && inputs.silent != 'true'
       shell: bash
@@ -126,6 +138,7 @@ runs:
       shell: bash
       env:
         BACKGROUND: ${{ inputs.background }}
+        HIST_N: ${{ steps.history.outputs.n }}
         TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ fromJSON(inputs.secrets).TELEGRAM_CHAT_ID }}
       run: |
@@ -136,4 +149,6 @@ runs:
           REPLY="🔁 $REPLY"
         fi
         [ -z "$REPLY" ] && REPLY="✅ Готово (без текста ответа)"
+        # Номер записи в истории — в конец первой строки: «перемести 13 …».
+        [ -n "$HIST_N" ] && REPLY="$(printf '%s\n' "$REPLY" | sed "1s/\$/ · №$HIST_N/")"
         .assistant/scripts/telegram.sh "$REPLY"
