@@ -9,7 +9,10 @@ AGENT_DIR="$RUNNER_TEMP/agent"
 
 # Отмена голосом: «…отмена» / «…отбой» в последних словах — владелец передумал на ходу. Агента не запускаем:
 # по тексту без пунктуации отмену легко принять за часть команды (а запуск ещё и тратит лимиты).
-if [ -z "${BACKGROUND:-}" ] && python3 .assistant/scripts/cancel.py; then
+# Из меню «Поделиться» (SOURCE=share) отмену ищем только в голосовом комментарии — первой строке, а не в тексте,
+# которым поделились.
+CANCEL_TEXT="$CMD_TEXT"; [ "${SOURCE:-}" = "share" ] && CANCEL_TEXT="${CMD_TEXT%%$'\n'*}"
+if [ -z "${BACKGROUND:-}" ] && CMD_TEXT="$CANCEL_TEXT" python3 .assistant/scripts/cancel.py; then
   echo "Команда отменена владельцем — агент не запускается"
   echo "🚫 Отменено — ничего не сделал" > "$RUNNER_TEMP/reply.txt"
   [ -n "${GITHUB_OUTPUT:-}" ] && echo "cancelled=true" >> "$GITHUB_OUTPUT"
@@ -31,6 +34,23 @@ PROMPT="Команда (надиктована голосом, возможны 
 $(.assistant/scripts/agent_context.sh || true)
 
 Команда: $CMD_TEXT"
+# Память: последние команды и ответы (из журнала) — чтобы понимать продолжения. Фоновым задачам не нужна.
+RECENT=""; [ -z "${BACKGROUND:-}" ] && RECENT="$(python3 .assistant/scripts/recent.py 5 2>/dev/null || true)"
+[ -n "$RECENT" ] && PROMPT="Предыдущие команды (старые сверху; только для продолжений, их не выполняй заново):
+$RECENT
+
+$PROMPT"
+# Фото и файлы с телефона (шаг «Вложения» в actions/run) и команды из меню «Поделиться».
+ATTACH="$(cat "${RUNNER_TEMP:-/tmp}/attachments.txt" 2>/dev/null || true)"
+SHARE=""; [ "${SOURCE:-}" = "share" ] && SHARE=1
+if [ -n "$ATTACH" ] || [ -n "$SHARE" ]; then
+  PROMPT="$PROMPT
+
+${SHARE:+Прислано из меню «Поделиться» на iPhone: первая строка — голосовой комментарий владельца, ниже — то, чем он поделился.
+}${ATTACH:+Вложения (владелец прислал с телефона):
+$ATTACH
+}Как с этим работать — .assistant/agent/skills/attachments.md (прочитай его)."
+fi
 if [ -n "${BACKGROUND:-}" ]; then
   PROMPT="$PROMPT
 

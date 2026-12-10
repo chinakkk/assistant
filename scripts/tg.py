@@ -10,6 +10,10 @@
 как оно записано в Telegram («Саня»). Записи из этого файла приоритетнее: если имя подходит нескольким контактам,
 а одному из них оно задано здесь, сообщение уходит ему.
 
+Элемент .outbox/telegram.json: {"to": "Маша", "text": "…"}; необязательно "files": [".inbox/1.jpg", …] — фото/файлы
+(до 10, только из репозитория данных), "at": "2026-12-11T09:00" — отложенная отправка (время владельца, TZ):
+сообщение ляжет в «Запланированные» чата, и Telegram отправит его сам.
+
 Секреты (TG_API_ID, TG_API_HASH, TG_SESSION) есть только у шага отправки в workflow, агенту они недоступны.
 Писать можно только людям из контактов Telegram владельца и из этого файла.
 """
@@ -20,12 +24,18 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 DATA = Path(os.environ.get("DATA_DIR") or Path.cwd())
 ALIASES_FILE = Path(os.environ.get("TG_CONTACTS") or DATA / "98 ⚙️ Настройки" / "Контакты Telegram.json")
 MAX_MESSAGES = 3
 MAX_TEXT = 4000
+MAX_FILES = 10
+MAX_SCHEDULE = timedelta(days=365)  # дальше Telegram не планирует
+# Откуда можно отправлять файлы: вложения команды и заметки; не настройки, не журналы и не служебное.
+DENY_DIRS = ("98 ⚙️ Настройки", "99 🔧 Служебное")
 
 # Постоянное «устройство», чтобы входы из разных мест выглядели как одна и та же сессия.
 DEVICE = dict(
@@ -194,6 +204,33 @@ def short(text: str, n: int = 300) -> str:
     return text if len(text) <= n else text[:n] + "…"
 
 
+def safe_file(name: str) -> Path | None:
+    """Путь к файлу внутри репозитория данных: вложения (.inbox/) или заметки; иначе None."""
+    rel = Path(str(name).strip())
+    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+        return None
+    top = rel.parts[0]
+    if (top.startswith(".") and top != ".inbox") or top in DENY_DIRS:
+        return None
+    full = (DATA / rel).resolve()
+    return full if full.is_file() and full.is_relative_to(DATA.resolve()) else None
+
+
+def parse_at(value) -> datetime | None:
+    """«2026-12-11T09:00» во времени владельца (TZ) → aware datetime; None — отправить сразу."""
+    if not value:
+        return None
+    dt = datetime.fromisoformat(str(value).strip())
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(os.environ.get("TZ") or "Asia/Almaty"))
+    now = datetime.now(dt.tzinfo)
+    if dt <= now + timedelta(minutes=1):
+        return None  # время уже наступило — отправляем сразу
+    if dt - now > MAX_SCHEDULE:
+        raise ValueError("Telegram планирует не дальше чем на год")
+    return dt
+
+
 def read_outbox(path: str) -> list[dict]:
     items = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(items, dict):
@@ -206,9 +243,25 @@ def read_outbox(path: str) -> list[dict]:
             clean.append({"report": "duplicates"})
             continue
         to, text = str(it.get("to", "")).strip(), str(it.get("text", "")).strip()
-        if to and text:
-            clean.append({"to": to, "text": text[:MAX_TEXT]})
+        names = it.get("files") or []
+        names = [names] if isinstance(names, str) else list(names)
+        files, bad = [], []
+        for n in names[:MAX_FILES]:
+            f = safe_file(n)
+            (files if f else bad).append(f or str(n))
+        if not to or not (text or files or bad):
+            continue
+        clean.append({"to": to, "text": text[:MAX_TEXT], "files": files, "bad_files": bad, "at": it.get("at")})
     return clean
+
+
+def describe(it: dict) -> str:
+    """«текст» + 2 файла — для строки итога."""
+    parts = [f"«{short(it['text'])}»"] if it.get("text") else []
+    if it.get("files"):
+        n = len(it["files"])
+        parts.append(f"{n} {'файл' if n == 1 else 'файла' if n < 5 else 'файлов'}")
+    return " + ".join(parts) or "—"
 
 
 async def send_outbox(path: str) -> list[str]:
@@ -221,13 +274,13 @@ async def send_outbox(path: str) -> list[str]:
     lines = []
     if len(items) > MAX_MESSAGES:
         for it in items[MAX_MESSAGES:]:
-            lines.append(f"❌ Не отправлено «{it.get('to', 'отчёт')}» (больше {MAX_MESSAGES} сообщений за раз): «{short(it.get('text', ''))}»")
+            lines.append(f"❌ Не отправлено «{it.get('to', 'отчёт')}» (больше {MAX_MESSAGES} сообщений за раз): {describe(it)}")
         items = items[:MAX_MESSAGES]
 
     client, missing = client_from_env()
     if client is None:
         return lines + [
-            f"⚠️ Telegram-аккаунт не подключён ({', '.join(missing)}), не отправлено «{it.get('to', 'отчёт')}»: «{short(it.get('text', ''))}»"
+            f"⚠️ Telegram-аккаунт не подключён ({', '.join(missing)}), не отправлено «{it.get('to', 'отчёт')}»: {describe(it)}"
             for it in items
         ]
 
@@ -236,7 +289,7 @@ async def send_outbox(path: str) -> list[str]:
         if not await client.is_user_authorized():
             return lines + [
                 f"❌ Сессия Telegram недействительна, нужен повторный вход (scripts/tg.py login). "
-                f"Не отправлено «{it.get('to', 'отчёт')}»: «{short(it.get('text', ''))}»"
+                f"Не отправлено «{it.get('to', 'отчёт')}»: {describe(it)}"
                 for it in items
             ]
         candidates = await build_candidates(client)
@@ -252,11 +305,28 @@ async def send_outbox(path: str) -> list[str]:
                 else:
                     lines.append(f"⚠️ Не отправлено: «{it['to']}» нет в контактах. Текст: «{short(it['text'])}»")
                 continue
+            if it["bad_files"]:
+                lines.append(f"⚠️ Не найдены или недоступны файлы для «{it['to']}»: {', '.join(it['bad_files'])}")
+                if not it["text"] and not it["files"]:
+                    continue
             try:
-                await client.send_message(who["entity"], it["text"])
-                lines.append(f"📨 Отправлено → {who['label']}: «{short(it['text'])}»")
+                at = parse_at(it.get("at"))
             except Exception as e:  # noqa: BLE001
-                lines.append(f"❌ Не отправлено → {who['label']}: {type(e).__name__}. Текст: «{short(it['text'])}»")
+                lines.append(f"❌ Не отправлено → {who['label']}: неверное время «{it.get('at')}» ({e}). {describe(it)}")
+                continue
+            try:
+                if it["files"]:
+                    files = [str(f) for f in it["files"]]
+                    await client.send_file(who["entity"], files if len(files) > 1 else files[0],
+                                           caption=it["text"] or None, schedule=at)
+                else:
+                    await client.send_message(who["entity"], it["text"], schedule=at)
+                if at:
+                    lines.append(f"🕘 Запланировано на {at:%d.%m %H:%M} → {who['label']}: {describe(it)}")
+                else:
+                    lines.append(f"📨 Отправлено → {who['label']}: {describe(it)}")
+            except Exception as e:  # noqa: BLE001
+                lines.append(f"❌ Не отправлено → {who['label']}: {type(e).__name__}. {describe(it)}")
     finally:
         await client.disconnect()
     return lines
