@@ -28,6 +28,16 @@ runs:
           echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         } >> "$GITHUB_ENV"
 
+    # Фото и файлы с телефона: Быстрая команда загружает их в чат с ботом и передаёт file_id
+    # (client_payload.files). Скачиваем в .inbox/ — агент получит список в промпте.
+    - name: Вложения
+      if: github.event.client_payload.files != ''
+      shell: bash
+      env:
+        FILES: ${{ github.event.client_payload.files }}
+        TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
+      run: python3 .assistant/scripts/attachments.py | tee "$RUNNER_TEMP/attachments.txt"
+
     - uses: actions/setup-node@v4
       with:
         node-version: 22
@@ -49,6 +59,7 @@ runs:
       env:
         CMD_TEXT: ${{ inputs.text }}
         BACKGROUND: ${{ inputs.background }}
+        SOURCE: ${{ github.event.client_payload.source }}
         SECRETS_JSON: ${{ inputs.secrets }}
         AI_ENGINE: ${{ fromJSON(inputs.vars).AI_ENGINE || 'claude' }}
         CLAUDE_MODEL: ${{ fromJSON(inputs.vars).CLAUDE_MODEL }}
@@ -124,6 +135,16 @@ runs:
         # Значения всех секретов вырезаются из расшифровки (run_record.py).
         SCRUB_JSON: ${{ inputs.secrets }}
       run: python3 .assistant/scripts/run_record.py "$RUNNER_TEMP/claude.jsonl" "$RUNNER_TEMP/reply.txt" || echo "::warning::Прогон не сохранён"
+
+    # «Что умеет ассистент» в Obsidian: если у человека есть эта заметка — держим её в актуальном виде
+    # (источник — docs/capabilities.md в коде). Нет заметки — ничего не создаём.
+    - name: Обновить «Что умеет ассистент»
+      if: always() && steps.claude.outcome != 'skipped'
+      shell: bash
+      run: |
+        NOTE="7 🤖 Ассистент/Что умеет ассистент.md"
+        [ -f "$NOTE" ] || exit 0
+        cmp -s .assistant/docs/capabilities.md "$NOTE" || cp .assistant/docs/capabilities.md "$NOTE"
 
     - name: Сохранить изменения (заметки и т. п.)
       if: always() && steps.claude.outcome != 'skipped'
