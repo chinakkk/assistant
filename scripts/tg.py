@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 
 DATA = Path(os.environ.get("DATA_DIR") or Path.cwd())
 ALIASES_FILE = Path(os.environ.get("TG_CONTACTS") or DATA / "98 ⚙️ Настройки" / "Контакты Telegram.json")
-MAX_MESSAGES = 3
+MAX_MESSAGES = 10
 MAX_TEXT = 4000
 MAX_FILES = 10
 MAX_SCHEDULE = timedelta(days=365)  # дальше Telegram не планирует
