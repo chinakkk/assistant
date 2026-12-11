@@ -31,12 +31,16 @@ runs:
     # Фото и файлы с телефона: Быстрая команда загружает их в чат с ботом и передаёт file_id
     # (client_payload.files). Скачиваем в .inbox/ — агент получит список в промпте.
     - name: Вложения
-      if: github.event.client_payload.files != ''
+      if: github.event_name == 'repository_dispatch'
       shell: bash
       env:
-        FILES: ${{ github.event.client_payload.files }}
+        PAYLOAD: ${{ toJSON(github.event.client_payload) }}
         TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
-      run: python3 .assistant/scripts/attachments.py | tee "$RUNNER_TEMP/attachments.txt"
+      run: |
+        # Что прислал телефон (без текста команды): поля и сколько файлов — для разбора, если фото не дошло.
+        jq -c '{fields: keys, files: (.files // null | if type == "array" then "список из \(length)" elif type == "string" then "строка, \(length) симв." else type end), source}' <<<"$PAYLOAD" || true
+        FILES="$(jq -r '.files // empty | if type == "array" then .[] else . end' <<<"$PAYLOAD")" \
+          python3 .assistant/scripts/attachments.py | tee "$RUNNER_TEMP/attachments.txt"
 
     - uses: actions/setup-node@v4
       with:
