@@ -12,6 +12,8 @@
       "Bash(ls:*)",
       "Bash(mkdir:*)",
       "Bash(mv:*)",
+      "Bash(.assistant/scripts/wait_prev.sh:*)",
+      "Bash(bash .assistant/scripts/wait_prev.sh:*)",
       "Bash(git status:*)",
       "Bash(git log:*)",
       "Bash(git diff:*)"

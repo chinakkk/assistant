@@ -110,10 +110,11 @@ def write_gemini(out: Path, instructions: str, servers: dict) -> None:
     (out / "GEMINI.md").write_text(GEMINI_NOTE + instructions, encoding="utf-8")
     settings = {
         "mcpServers": servers,
-        # Shell — только mv и mkdir (перенос заметок); Gemini сам проверяет, что команда не склеена с другими.
+        # Shell — только mv и mkdir (перенос заметок) и wait_prev.sh (дождаться предыдущей команды); Gemini сам проверяет, что команда не склеена с другими.
         "tools": {"core": ["read_file", "read_many_files", "write_file", "replace", "glob", "grep_search",
                            "list_directory", "google_web_search", "web_fetch",
-                           "run_shell_command(mv)", "run_shell_command(mkdir)"]},
+                           "run_shell_command(mv)", "run_shell_command(mkdir)",
+                           "run_shell_command(.assistant/scripts/wait_prev.sh)"]},
         "model": {"maxSessionTurns": 80},
         # Код ассистента (.assistant/) и .outbox/ — в .gitignore данных: без этого Gemini не читает сценарии.
         "context": {"fileFiltering": {"respectGitIgnore": False, "respectGeminiIgnore": False}},

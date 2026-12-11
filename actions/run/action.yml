@@ -28,15 +28,16 @@ runs:
           echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         } >> "$GITHUB_ENV"
 
-    # Команды подряд идут параллельно: «отправь Алике то же, что Диасу» не увидит ещё не записанное сообщение Диасу.
-    - name: Дождаться предыдущих команд
+    # Команды подряд идут параллельно. Ещё идёт более ранняя — агент узнает об этом и подождёт её (wait_prev.sh),
+    # только если команда от неё зависит: «отправь Алике то же, что Диасу».
+    - name: Более ранние команды ещё идут?
       if: inputs.background == ''
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         RUN_ID: ${{ github.run_id }}
-      run: .assistant/scripts/wait_previous.sh
+      run: .assistant/scripts/prev_runs.sh
 
     # Фото и файлы с телефона: Быстрая команда загружает их в чат с ботом и передаёт file_id
     # (client_payload.files). Скачиваем в .inbox/ — агент получит список в промпте.
