@@ -14,6 +14,9 @@
 (до 10, только из репозитория данных), "at": "2026-12-11T09:00" — отложенная отправка (время владельца, TZ):
 сообщение ляжет в «Запланированные» чата, и Telegram отправит его сам.
 
+Отправленное и запланированное записывается целиком в `99 🔧 Служебное/telegram/ГГГГ-ММ.md` данных: агент берёт
+оттуда текст для «отправь Саше то же, что Маше» (журнал команд обрезает текст).
+
 Секреты (TG_API_ID, TG_API_HASH, TG_SESSION) есть только у шага отправки в workflow, агенту они недоступны.
 Писать можно только людям из контактов Telegram владельца и из этого файла.
 """
@@ -36,6 +39,7 @@ MAX_FILES = 10
 MAX_SCHEDULE = timedelta(days=365)  # дальше Telegram не планирует
 # Откуда можно отправлять файлы: вложения команды и заметки; не настройки, не журналы и не служебное.
 DENY_DIRS = ("98 ⚙️ Настройки", "99 🔧 Служебное")
+SENT_DIR = DATA / "99 🔧 Служебное" / "telegram"
 
 # Постоянное «устройство», чтобы входы из разных мест выглядели как одна и та же сессия.
 DEVICE = dict(
@@ -216,6 +220,25 @@ def safe_file(name: str) -> Path | None:
     return full if full.is_file() and full.is_relative_to(DATA.resolve()) else None
 
 
+def remember(who: str, it: dict, at: datetime | None) -> None:
+    """Полный текст отправленного — в журнал сообщений (для «отправь ему то же, что ей»)."""
+    try:
+        now = datetime.now(ZoneInfo(os.environ.get("TZ") or "Asia/Almaty"))
+        path = SENT_DIR / f"{now:%Y-%m}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        head = "" if path.exists() else (
+            f"# Сообщения в Telegram — {now:%Y-%m}\n\nЧто ассистент отправил или запланировал от имени владельца "
+            "(полный текст). Пишет workflow.\n"
+        )
+        status = f"запланировано на {at:%d.%m %H:%M}" if at else "отправлено"
+        files = f" · файлов: {len(it['files'])}" if it.get("files") else ""
+        body = "\n".join("> " + line for line in (it.get("text") or "(без текста)").splitlines())
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"{head}\n## {now:%Y-%m-%d %H:%M} → {who} (просили: {it['to']}) · {status}{files}\n\n{body}\n")
+    except Exception as e:  # noqa: BLE001 — журнал не должен мешать отправке
+        print(f"Журнал сообщений не записан: {e}", file=sys.stderr)
+
+
 def parse_at(value) -> datetime | None:
     """«2026-12-11T09:00» во времени владельца (TZ) → aware datetime; None — отправить сразу."""
     if not value:
@@ -321,6 +344,7 @@ async def send_outbox(path: str) -> list[str]:
                                            caption=it["text"] or None, schedule=at)
                 else:
                     await client.send_message(who["entity"], it["text"], schedule=at)
+                remember(who["label"], it, at)
                 if at:
                     lines.append(f"🕘 Запланировано на {at:%d.%m %H:%M} → {who['label']}: {describe(it)}")
                 else:

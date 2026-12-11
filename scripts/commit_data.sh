@@ -4,12 +4,13 @@
 set -uo pipefail
 git config user.name  "assistant-bot"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-# Журнал, история и расход дописываются каждым запуском: при параллельных командах их правки сходятся
+# Журнал, история, сообщения и расход дописываются каждым запуском: при параллельных командах их правки сходятся
 # в одних и тех же строках, и rebase падал с конфликтом. Для этих файлов — слияние «оставить обе стороны».
 mkdir -p .git/info
 cat > .git/info/attributes <<'ATTR'
 99*/log/*.md merge=union
 99*/usage/*.csv merge=union
+99*/telegram/*.md merge=union
 0*/История.md merge=union
 ATTR
 # Вложения команды (.inbox/) не храним: в заметки попадает только то, что агент перенёс туда сам.
