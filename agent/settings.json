@@ -28,6 +28,8 @@
       "Write(99 🔧 Служебное/runs/**)",
       "Edit(99 🔧 Служебное/usage/**)",
       "Write(99 🔧 Служебное/usage/**)",
+      "Edit(99 🔧 Служебное/telegram/**)",
+      "Write(99 🔧 Служебное/telegram/**)",
       "Read(99 🔧 Служебное/runs/**)",
       "Read(99 🔧 Служебное/usage/**)",
       "Edit(.assistant/**)",

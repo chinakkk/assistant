@@ -28,6 +28,16 @@ runs:
           echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         } >> "$GITHUB_ENV"
 
+    # Команды подряд идут параллельно: «отправь Алике то же, что Диасу» не увидит ещё не записанное сообщение Диасу.
+    - name: Дождаться предыдущих команд
+      if: inputs.background == ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+      run: .assistant/scripts/wait_previous.sh
+
     # Фото и файлы с телефона: Быстрая команда загружает их в чат с ботом и передаёт file_id
     # (client_payload.files). Скачиваем в .inbox/ — агент получит список в промпте.
     - name: Вложения

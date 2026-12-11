@@ -101,7 +101,7 @@ GEMINI_NOTE = """# Движок: Gemini CLI — как работать
 """
 
 # Куда агенту нельзя писать (как deny в agent/settings.json для Claude); в «98 ⚙️ Настройки/Сценарии/» — можно.
-PROTECTED = r'(\.assistant/|0 🕘 История/|98 ⚙️ Настройки/[^/"]*"|99 🔧 Служебное/(log|runs|usage)/|\.github/|\.obsidian/)'
+PROTECTED = r'(\.assistant/|0 🕘 История/|98 ⚙️ Настройки/[^/"]*"|99 🔧 Служебное/(log|runs|usage|telegram)/|\.github/|\.obsidian/)'
 
 
 def write_gemini(out: Path, instructions: str, servers: dict) -> None:
