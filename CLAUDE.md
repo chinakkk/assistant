@@ -37,8 +37,10 @@ iPhone (Быстрая команда «Идея») → `repository_dispatch` в
 Владелец забывает, что умеет ассистент, поэтому **каждую новую или изменённую возможность сразу описывай** в
 `docs/capabilities.md` (коротко, с примером фразы). Оттуда она сама копируется в заметку владельца
 `7 🤖 Ассистент/Что умеет ассистент.md` (шаг в `actions/run`, если заметка есть) и отвечает на «Что ты умеешь?».
-Быстрые команды iPhone (такси, 2ГИС, фото, «Поделиться») собираются по `docs/shortcut.md` — меняешь, что шлёт
-телефон, правь и её. Вложения с телефона: `client_payload.files` (file_id из чата с ботом) → `scripts/attachments.py`
+Быстрые команды iPhone (такси, 2ГИС, фото, буфер, «Поделиться») генерирует `shortcuts/build.py` (ключи и места —
+в `secrets.json` на Mac владельца, не в git). Меняешь, что делает или шлёт телефон, — правь `build.py`, проверяй
+`python3 shortcuts/build.py /tmp/sc shortcuts/secrets.example.json && python3 shortcuts/validate.py /tmp/sc/*.shortcut`,
+обнови `docs/shortcut.md`, смёржи и скажи владельцу: «на Mac — Собрать.command → Заменить» и что проверить на телефоне. Вложения с телефона: `client_payload.files` (file_id из чата с ботом) → `scripts/attachments.py`
 → `.inbox/` (не коммитится); `client_payload.source=share` — из меню «Поделиться».
 
 ## Проверка изменений агента
