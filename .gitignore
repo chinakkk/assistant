@@ -6,3 +6,5 @@ node_modules/
 .outbox/
 __pycache__/
 *.session
+shortcuts/secrets.json
+shortcuts/out/
