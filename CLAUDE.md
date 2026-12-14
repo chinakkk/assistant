@@ -40,7 +40,7 @@ iPhone (Быстрая команда «Идея») → `repository_dispatch` в
 Быстрые команды iPhone (такси, 2ГИС, фото, буфер, «Поделиться») генерирует `shortcuts/build.py` (ключи и места —
 в `secrets.json` на Mac владельца, не в git). Меняешь, что делает или шлёт телефон, — правь `build.py`, проверяй
 `python3 shortcuts/build.py /tmp/sc shortcuts/secrets.example.json && python3 shortcuts/validate.py /tmp/sc/*.shortcut`,
-подними `shortcuts/version.txt` (правила — «Важные решения» в `shortcuts/README.md`),
+подними `shortcuts/version.txt` (порядок работы и правила — `shortcuts/CLAUDE.md`, прочитай его первым),
 обнови `docs/shortcut.md`, смёржи и скажи владельцу: «на Mac — Собрать.command → Заменить» и что проверить на телефоне. Вложения с телефона: `client_payload.files` (file_id из чата с ботом) → `scripts/attachments.py`
 → `.inbox/` (не коммитится); `client_payload.source=share` — из меню «Поделиться».
 
