@@ -49,7 +49,7 @@ runs:
         TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
       run: |
         # Что прислал телефон (без текста команды): поля и сколько файлов — для разбора, если фото не дошло.
-        jq -c '{fields: keys, clipboard: (.clipboard // "" | length), files: (.files // null | if type == "array" then "список из \(length)" elif type == "string" then "строка, \(length) симв." else type end), source}' <<<"$PAYLOAD" || true
+        jq -c '{fields: keys, input: (.input // null), clipboard: (.clipboard // "" | length), files: (.files // null | if type == "array" then "список из \(length)" elif type == "string" then "строка, \(length) симв." else type end), source}' <<<"$PAYLOAD" || true
         FILES="$(jq -r '.files // empty | if type == "array" then .[] else . end' <<<"$PAYLOAD")" \
           python3 .assistant/scripts/attachments.py | tee "$RUNNER_TEMP/attachments.txt"
 

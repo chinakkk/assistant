@@ -192,6 +192,10 @@ class Shortcut:
     def item_type(self, src):
         return self.add("getitemtype", {"WFInput": tatt(src)}, "Type")
 
+    def safari_url(self, src):
+        return self.add("properties.safariwebpage", {"WFInput": tatt(src),
+                                                     "WFContentItemPropertyName": "Page URL"}, "Page URL")
+
     def latest_screenshot(self):
         return self.add("getlastscreenshot", {"WFGetLatestPhotoCount": 1}, "Latest Screenshots")
 
