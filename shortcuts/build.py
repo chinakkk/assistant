@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from sclib import Shortcut, V, INPUT, REPEAT, save
+from sclib import Shortcut, V, INPUT, REPEAT, save, COLORS, GLYPHS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "v" + open(os.path.join(HERE, "version.txt")).read().strip()
@@ -509,6 +509,10 @@ if __name__ == "__main__":
     a = main_shortcut()
     b = share_shortcut()
     # имя файла = имя команды: с тем же именем iPhone предложит «Заменить»
-    save(a.build(), os.path.join(out, CFG.get("main_name", "Ассистент") + ".shortcut"))
-    save(b.build(share=True), os.path.join(out, CFG.get("share_name", "Ассистенту") + ".shortcut"))
+    # иконка: main_color / main_glyph, share_color / share_glyph — имена из sclib.COLORS / GLYPHS
+    save(a.build(color=COLORS[CFG.get("main_color", "blue")], glyph=GLYPHS[CFG.get("main_glyph", "person")]),
+         os.path.join(out, CFG.get("main_name", "Assistant") + ".shortcut"))
+    save(b.build(share=True, color=COLORS[CFG.get("share_color", "red")],
+                 glyph=GLYPHS[CFG.get("share_glyph", "wand")]),
+         os.path.join(out, CFG.get("share_name", "Ассистенту") + ".shortcut"))
     print(VERSION, "main:", len(a.actions), "actions; share:", len(b.actions), "actions")

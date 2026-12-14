@@ -76,6 +76,15 @@ def dfield(items):
             "WFSerializationType": "WFDictionaryFieldValue"}
 
 
+# Иконка команды: цвет (RGBA) и значок (код символа). Значения — как в shortcuts-js (src/meta/colors.ts, glyphs.ts).
+COLORS = {"red": 0xFF4351FF, "dark_orange": 0xFD6631FF, "orange": 0xFE9949FF, "yellow": 0xFEC418FF,
+          "green": 0xFFD426FF, "teal": 0x19BD03FF, "light_blue": 0x55DAE1FF, "blue": 0x1B9AF7FF,
+          "dark_blue": 0x3871DEFF, "dark_purple": 0x7B72E9FF, "light_purple": 0xDB49D8FF, "pink": 0xED4694FF,
+          "dark_gray": 0x000000FF, "gray": 0xB4B2A9FF, "blue_gray": 0xA9A9A9FF}
+GLYPHS = {"wand": 0xE877, "person": 0xE999, "people": 0xE998}
+COLOR_RED, GLYPH_WAND = COLORS["red"], GLYPHS["wand"]
+
+
 class Shortcut:
     def __init__(self, version=""):
         self.version = version  # дописывается в каждое уведомление: видно, какая версия на iPhone
@@ -267,14 +276,14 @@ class Shortcut:
         self.stack.append(("repeat.each", gid))
 
     # ---- output
-    def build(self, share=False):
+    def build(self, share=False, color=COLOR_RED, glyph=GLYPH_WAND):
         assert not self.stack, "unclosed blocks"
         d = {
             "WFWorkflowClientVersion": "2607.0.3",
             "WFWorkflowMinimumClientVersion": 900,
             "WFWorkflowMinimumClientVersionString": "900",
-            "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4282601983,
-                               "WFWorkflowIconGlyphNumber": 59511},
+            "WFWorkflowIcon": {"WFWorkflowIconStartColor": color,
+                               "WFWorkflowIconGlyphNumber": glyph},
             "WFWorkflowImportQuestions": [],
             "WFWorkflowOutputContentItemClasses": [],
             "WFQuickActionSurfaces": [],
