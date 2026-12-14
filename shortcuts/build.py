@@ -9,6 +9,7 @@ import sys
 from sclib import Shortcut, V, INPUT, REPEAT, save
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "v" + open(os.path.join(HERE, "version.txt")).read().strip()
 CFG = json.load(open(sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "secrets.json"),
                      encoding="utf-8"))
 
@@ -72,7 +73,7 @@ def github_dispatch(s, payload):
               body=[("text", "event_type", "cmd"), ("dict", "client_payload", payload)])
     # успех — пустой ответ 204; «Значение словаря» на пустом ответе может упасть, поэтому ищем текстом
     s.setvar("Ответ_GH", s.match(r, r'"message"\s*:\s*"[^"]*"'))
-    s.if_(filled(s, "Ответ_GH"), HAS)
+    s.if_count(filled(s, "Ответ_GH"), True)
     s.notify("⚠️ Не отправлено ассистенту. GitHub: ", V("Ответ_GH"))
     s.end()
 
@@ -120,7 +121,7 @@ def saved_places(s, items, i=0):
     def by_city(j):
         a = addrs[j]
         if a.get("city") and j < len(addrs) - 1:
-            s.if_(s.match(V("Город_сейчас"), a["city"]), HAS)
+            s.if_count(s.match(V("Город_сейчас"), a["city"]), True)
             s.textvar("Адрес", a["address"])
             s.else_()
             by_city(j + 1)
@@ -137,15 +138,19 @@ def saved_places(s, items, i=0):
 
 # =================================================================== Part 1
 def main_shortcut():
-    s = Shortcut()
+    s = Shortcut(VERSION)
     # --- A. Settings
     for name in ["github_token", "data_repo", "bot_token", "chat_id", "gemini_key",
                  "gemini_model", "yandex_key", "yandex_search_key"]:
-        s.textvar(name, CFG.get(name, ""))
+        s.textvar(name, CFG.get(name, "ВСТАВЬ_" + name.upper()))
 
     # --- Б. Dictation
-    s.setvar("Команда", s.dictate())
+    s.setvar("Команда", s.dictate("On Tap"))  # запись до нажатия «Стоп»
     s.setvar("КМ", s.lower(V("Команда")))
+    s.if_count(filled(s, "Команда"), False)
+    s.notify("🎤 Ничего не услышал — команда не отправлена")
+    s.stop()
+    s.end()
     s.textvar("Файлы", "")
     s.textvar("Режим", "")
 
@@ -153,22 +158,22 @@ def main_shortcut():
     s.setvar("M_uber", s.match(V("КМ"), R_UBER))
     s.setvar("M_taxi", s.match(V("КМ"), R_TAXI))
     s.setvar("M_2gis", s.match(V("КМ"), R_2GIS))
-    s.if_(V("M_uber"), HAS)
+    s.if_count(V("M_uber"), True)
     s.textvar("Режим", "uber")
     s.else_()
-    s.if_(V("M_taxi"), HAS)
+    s.if_count(V("M_taxi"), True)
     s.textvar("Режим", "yandex")
     s.else_()
-    s.if_(V("M_2gis"), HAS)
+    s.if_count(V("M_2gis"), True)
     s.textvar("Режим", "2gis")
     s.end()
     s.end()
     s.end()
 
     # --- Г. Maps
-    s.if_(filled(s, "Режим"), HAS)
+    s.if_count(filled(s, "Режим"), True)
     # Г0 отмена: «… отмена» / «отбой» в любом месте фразы — ничего не открываем
-    s.if_(s.match(V("КМ"), R_CANCEL), HAS)
+    s.if_count(s.match(V("КМ"), R_CANCEL), True)
     s.notify("❌ Отменено")
     s.stop()
     s.end()
@@ -177,7 +182,7 @@ def main_shortcut():
     s.if_(V("Режим"), IS, "2gis")
     s.setvar("Место", s.replace(V("Команда"), R_CLEAN, "", True))
     s.setvar("Место", s.replace(V("Место"), R_2GIS_TRIM, "", True))
-    s.if_(filled(s, "Место"), HAS_NOT)
+    s.if_count(filled(s, "Место"), False)
     s.textvar("Ссылка", "dgis://")
     s.textvar("Сообщение", "")
     s.else_()
@@ -207,17 +212,17 @@ def main_shortcut():
     c = s.dictval(c, "text")
     s.setvar("Место", s.replace(c, r'^\s+|\s+$|["«»]', "", True))
     # запасной вариант, если Gemini не ответил
-    s.if_(filled(s, "Место"), HAS_NOT)
+    s.if_count(filled(s, "Место"), False)
     s.setvar("Место", s.replace(V("КМ"), R_CLEAN, "", True))
     s.end()
-    s.if_(filled(s, "Место"), HAS_NOT)
+    s.if_count(filled(s, "Место"), False)
     s.textvar("Место", "НЕТ")
     s.end()
     # сохранённые места (secrets.json → places): метка от Gemini → адрес текстом
     s.textvar("Адрес", "")
     s.textvar("Цель_название", "")
     saved_places(s, places())
-    s.if_(filled(s, "Адрес"), HAS)
+    s.if_count(filled(s, "Адрес"), True)
     s.textvar("Место", V("Адрес"))
     s.end()
 
@@ -233,17 +238,17 @@ def main_shortcut():
     s.textvar("Около", "&ll=", V("Я_дол"), ",", V("Я_шир"), "&spn=0.13,0.09")
     s.textvar("Запрос", V("Место"))
     s.textvar("Область", V("Около"))
-    s.if_(s.match(V("Место"), ","), HAS_NOT)
+    s.if_count(s.match(V("Место"), ","), False)
     s.textvar("Запрос", s.locprop(V("Я"), "City"), ", ", V("Место"))
     s.textvar("Область", V("Около"), "&rspn=1")
     s.end()
     s.setvar("Запрос_URL", s.urlencode(V("Запрос")))
     # Адрес (сохранённое место или в месте есть цифра: «Достык 41») — геокодер Яндекса.
     s.textvar("Это_адрес", "нет")
-    s.if_(filled(s, "Адрес"), HAS)
+    s.if_count(filled(s, "Адрес"), True)
     s.textvar("Это_адрес", "да")
     s.else_()
-    s.if_(s.match(V("Место"), r"\d"), HAS)
+    s.if_count(s.match(V("Место"), r"\d"), True)
     s.textvar("Это_адрес", "да")
     s.end()
     s.end()
@@ -252,7 +257,7 @@ def main_shortcut():
                    "&geocode=", V("Запрос_URL"), "&format=json&lang=ru_RU&results=1",
                    V("Область")), method="GET")
     s.setvar("Ответ_Я", r)
-    s.if_(s.match(V("Ответ_Я"), r"^\s*\{"), HAS)
+    s.if_count(s.match(V("Ответ_Я"), r"^\s*\{"), True)
     g = s.dictpath(V("Ответ_Я"), "response", "GeoObjectCollection", "featureMember")
     g = s.item(g, "First Item")
     s.setvar("Гео", s.dictval(g, "GeoObject"))
@@ -263,15 +268,15 @@ def main_shortcut():
     s.setvar("Цель_шир", s.item(pos, "Last Item"))
     # Берём только точный дом (exact) или тот же номер с другим корпусом (number);
     # «соседний дом» (near), «улица» (street) и т. п. — не найдено.
-    s.if_(s.match(V("Точность"), "^(exact|number)$"), HAS)
-    s.if_(filled(s, "Цель_шир"), HAS)
+    s.if_count(s.match(V("Точность"), "^(exact|number)$"), True)
+    s.if_count(filled(s, "Цель_шир"), True)
     s.textvar("Найдено", "да")
-    s.if_(filled(s, "Цель_название"), HAS_NOT)
+    s.if_count(filled(s, "Цель_название"), False)
     s.textvar("Цель_название", V("Я_название"))
     s.end()
     s.end()
     s.else_()
-    s.if_(filled(s, "Я_название"), HAS)
+    s.if_count(filled(s, "Я_название"), True)
     s.textvar("Подсказка", " (Яндекс нашёл только «", V("Я_название"), "»)")
     s.else_()
     s.textvar("Подсказка", " (Яндекс: ", s.dictval(V("Ответ_Я"), "message"), ")")
@@ -283,18 +288,18 @@ def main_shortcut():
     s.else_()
     # Заведение или достопримечательность («Мега», «Астана, Байтерек») — поиск по организациям Яндекса
     # (если ключ вставлен); нет ключа, ошибка или пусто — поиск компаний Apple рядом.
-    s.if_(s.match(V("yandex_search_key"), r"^(?!ВСТАВЬ)\S"), HAS)
+    s.if_count(s.match(V("yandex_search_key"), r"^(?!ВСТАВЬ)\S"), True)
     r = s.request(("https://search-maps.yandex.ru/v1/?apikey=", V("yandex_search_key"),
                    "&text=", V("Запрос_URL"), "&type=biz&lang=ru_RU&results=1", V("Область")),
                   method="GET")
     s.setvar("Ответ_П", r)
-    s.if_(s.match(V("Ответ_П"), r"^\s*\{"), HAS)
+    s.if_count(s.match(V("Ответ_П"), r"^\s*\{"), True)
     s.setvar("Орг", s.item(s.dictval(V("Ответ_П"), "features"), "First Item"))
     s.setvar("Я_название", s.dictpath(V("Орг"), "properties", "name"))
     xy = s.dictpath(V("Орг"), "geometry", "coordinates")  # [долгота, широта]
     s.setvar("Цель_дол", s.replace(s.item(xy, "First Item"), ",", ".", False))
     s.setvar("Цель_шир", s.replace(s.item(xy, "Last Item"), ",", ".", False))
-    s.if_(filled(s, "Цель_шир"), HAS)
+    s.if_count(filled(s, "Цель_шир"), True)
     s.textvar("Найдено", "да")
     s.textvar("Цель_название", V("Я_название"))
     s.end()
@@ -304,7 +309,7 @@ def main_shortcut():
     s.end()
     s.if_(V("Найдено"), IS, "нет")
     s.setvar("Результаты", s.search_local(V("Место"), V("Я"), 5))
-    s.if_(V("Результаты"), HAS)
+    s.if_count(V("Результаты"), True)
     s.setvar("Цель", s.item(V("Результаты"), "First Item"))
     coord(s, V("Цель"), "Latitude", "Цель_шир")
     coord(s, V("Цель"), "Longitude", "Цель_дол")
@@ -348,7 +353,7 @@ def main_shortcut():
     s.end()
     s.end()
 
-    s.if_(filled(s, "Сообщение"), HAS)  # уведомления только о проблемах
+    s.if_count(filled(s, "Сообщение"), True)  # уведомления только о проблемах
     s.notify(V("Сообщение"))
     s.end()
     s.openurl(V("Ссылка"))
@@ -357,16 +362,16 @@ def main_shortcut():
 
     # --- Д. Latest photo / screenshot
     m = s.match(V("КМ"), r"последн\S*\s+(фот|скрин|снимк|снимок|картинк)")
-    s.if_(m, HAS)
+    s.if_count(m, True)
     m2 = s.match(V("КМ"), r"последн\S*\s+скрин")
-    s.if_(m2, HAS)
+    s.if_count(m2, True)
     s.setvar("Картинка", s.latest_screenshot())
     s.else_()
     s.setvar("Картинка", s.latest_photo())
     s.end()
     s.setvar("JPEG", s.to_jpeg(V("Картинка")))
     s.setvar("Файлы", tg_upload(s, V("JPEG"), "Команда"))
-    s.if_(filled(s, "Файлы"), HAS_NOT)
+    s.if_count(filled(s, "Файлы"), False)
     s.notify("⚠️ Фото не загрузилось — отправляю без него. Telegram: ",
              s.dictval(V("Ответ_TG"), "description"))
     s.end()
@@ -374,11 +379,11 @@ def main_shortcut():
 
     # --- Д2. Буфер обмена: только если в команде «скопир…», «буфер» или «ссылк…»
     s.textvar("Буфер", "")
-    s.if_(s.match(V("КМ"), "скопир|буфер|ссылк"), HAS)
+    s.if_count(s.match(V("КМ"), "скопир|буфер|ссылк"), True)
     s.setvar("Скопировано", s.clipboard())
-    s.if_(s.match(s.item_type(V("Скопировано")), "image|изображ|фото|photo"), HAS)
+    s.if_count(s.match(s.item_type(V("Скопировано")), "image|изображ|фото|photo"), True)
     s.setvar("ID_буфера", tg_upload(s, s.to_jpeg(V("Скопировано")), "Команда", "📋 "))
-    s.if_(filled(s, "ID_буфера"), HAS_NOT)
+    s.if_count(filled(s, "ID_буфера"), False)
     s.notify("⚠️ Картинка из буфера не загрузилась — отправляю без неё. Telegram: ",
              s.dictval(V("Ответ_TG"), "description"))
     s.else_()
@@ -386,7 +391,7 @@ def main_shortcut():
     s.end()
     s.else_()
     s.setvar("Буфер", s.match(s.text_from(V("Скопировано")), r"^[\s\S]{1,4000}"))
-    s.if_(filled(s, "Буфер"), HAS_NOT)
+    s.if_count(filled(s, "Буфер"), False)
     s.notify("⚠️ Буфер обмена пуст — отправляю без него")
     s.end()
     s.end()
@@ -400,23 +405,23 @@ def main_shortcut():
 
 # =================================================================== Part 2
 def share_shortcut():
-    s = Shortcut()
+    s = Shortcut(VERSION)
     for name in ["github_token", "data_repo", "bot_token", "chat_id"]:
-        s.textvar(name, CFG[name])
+        s.textvar(name, CFG.get(name, "ВСТАВЬ_" + name.upper()))
     s.setvar("Комментарий", s.dictate("On Tap"))  # запись до нажатия «Стоп»
     s.textvar("Файлы", "")
     s.textvar("Приложение", "")
 
     urls = s.urls_from(INPUT)
     s.setvar("Ссылки", s.match(urls, r"https?://\S+"))
-    s.if_(V("Ссылки"), HAS)
+    s.if_count(V("Ссылки"), True)
     s.textvar("Приложение", "Ссылка: ", V("Ссылки"))
     s.else_()
     s.setvar("Картинки", s.images_from(INPUT))
-    s.if_(V("Картинки"), HAS)
+    s.if_count(V("Картинки"), True)
     # «Объекты в диапазоне 1–10» падает, если фото меньше 10, — диапазон только когда их больше
     s.setvar("Фото_до10", V("Картинки"))
-    s.if_(s.match(s.count(V("Картинки")), r"^([1-9]|10)$"), HAS_NOT)
+    s.if_count(s.match(s.count(V("Картинки")), r"^([1-9]|10)$"), False)
     s.setvar("Фото_до10", s.item(V("Картинки"), "Items in Range", 1, 10))
     s.end()
     s.repeat_each(V("Фото_до10"))
@@ -429,13 +434,13 @@ def share_shortcut():
     s.else_()
     ext = s.file_ext(INPUT)
     is_text = s.match(ext, r"^(txt|rtf|rtfd|html?)$")
-    s.if_(is_text, HAS)
+    s.if_count(is_text, True)
     t = s.text_from(INPUT)
     t = s.match(t, r"^[\s\S]{1,4000}")
     s.textvar("Приложение", "Текст: ", t)
     s.else_()
     s.setvar("Файлы", tg_upload(s, INPUT, "Комментарий"))
-    s.if_(filled(s, "Файлы"), HAS_NOT)
+    s.if_count(filled(s, "Файлы"), False)
     s.notify("⚠️ Файл не загрузился. Telegram: ", s.dictval(V("Ответ_TG"), "description"))
     s.stop()
     s.end()
@@ -444,7 +449,7 @@ def share_shortcut():
     s.end()
     s.end()
 
-    s.if_(filled(s, "Комментарий"), HAS_NOT)
+    s.if_count(filled(s, "Комментарий"), False)
     s.textvar("Комментарий", "(без комментария)")
     s.end()
     s.textvar("Текст_команды", V("Комментарий"), "\n\n", V("Приложение"))
@@ -462,4 +467,4 @@ if __name__ == "__main__":
     # имя файла = имя команды: с тем же именем iPhone предложит «Заменить»
     save(a.build(), os.path.join(out, CFG.get("main_name", "Ассистент") + ".shortcut"))
     save(b.build(share=True), os.path.join(out, CFG.get("share_name", "Ассистенту") + ".shortcut"))
-    print("main:", len(a.actions), "actions; share:", len(b.actions), "actions")
+    print(VERSION, "main:", len(a.actions), "actions; share:", len(b.actions), "actions")
