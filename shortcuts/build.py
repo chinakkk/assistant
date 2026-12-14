@@ -21,6 +21,11 @@ R_2GIS = r"^\s*((открой|найди|покажи|построй|проло�
 R_CANCEL = r"(^|[^а-яё])(отмена|отбой|отменяю)([^а-яё]|$)"
 # после «2ГИС»: «найди/покажи мне …» и знаки препинания по краям (диктовка ставит точку в конце)
 R_2GIS_TRIM = r"^[\s.,!?]*((найди|покажи|открой|поищи|ищи)\s+)?(мне\s+)?|[\s.,!?]+$"
+# «Поделиться»: типы ввода («Получить тип»; названия бывают по-английски и по-русски)
+R_SHARE_IMAGE = r"image|изображ|photo|фото|снимок"
+R_SHARE_WEB = r"safari|web|веб|url|ссылк|article|стать"
+R_SHARE_FILE = r"pdf|file|файл|документ|document|video|видео|audio|аудио"
+R_URL = r"https?://[^\s<>\"']+"
 R_CLEAN = r"^\s*((вызови|закажи|открой|найди|покажи|построй|проложи|сделай)\s+)?(мне\s+)?((маршрут|путь|дорогу)\s+)?((в|во|на|через)\s+)?(такси|яндекс\s*такси|яндекс\s*(go|го)|убер|uber|2\s*-?\s*гис|2\s*gis|два\s*гис|дубль\s*гис)[\s.,!?]*((маршрут|путь|дорогу)\s+)?((до|к|ко|в|во|на)\s+)?"
 
 def _plain(t):
@@ -412,13 +417,53 @@ def share_shortcut():
     s.textvar("Файлы", "")
     s.textvar("Приложение", "")
 
-    urls = s.urls_from(INPUT)
-    s.setvar("Ссылки", s.match(urls, r"https?://\S+"))
+    # Что прислали: тип решает раньше содержимого. Раньше ссылку искали «Получить URL из ввода», а при
+    # осечке брали «изображения из ввода» — у веб-страницы это картинки со страницы, у видео YouTube — превью/файл.
+    s.setvar("Типы", s.text(s.item_type(INPUT)))
+    s.textvar("Вид", "")
+    # 1. Фото из галереи / скриншот
+    s.if_count(s.match(V("Типы"), R_SHARE_IMAGE), True)
+    s.if_count(s.match(V("Типы"), R_SHARE_WEB), False)
+    s.textvar("Вид", "фото")
+    s.end()
+    s.end()
+    # 2. Ссылка: страница Safari, ссылка из приложения (YouTube и т. п.) — берём одну, первую
+    s.if_count(filled(s, "Вид"), False)
+    s.if_count(s.match(V("Типы"), R_SHARE_FILE), False)
+    s.textvar("Кандидаты", s.urls_from(INPUT), "\n", INPUT)
+    s.if_count(s.match(V("Типы"), "safari"), True)
+    s.textvar("Кандидаты", s.safari_url(INPUT), "\n", V("Кандидаты"))
+    s.end()
+    s.setvar("Ссылки", s.match(V("Кандидаты"), R_URL))
     s.if_count(V("Ссылки"), True)
-    s.textvar("Приложение", "Ссылка: ", V("Ссылки"))
-    s.else_()
+    s.setvar("Ссылка", s.item(V("Ссылки"), "First Item"))
+    s.textvar("Вид", "ссылка")
+    s.end()
+    s.end()
+    s.end()
+    # 3. Остальное с картинками (не файл): изображения из ввода
+    s.if_count(filled(s, "Вид"), False)
+    s.if_count(s.match(V("Типы"), R_SHARE_FILE), False)
     s.setvar("Картинки", s.images_from(INPUT))
     s.if_count(V("Картинки"), True)
+    s.textvar("Вид", "фото")
+    s.end()
+    s.end()
+    s.end()
+    # 4. Текст / 5. файл
+    s.if_count(filled(s, "Вид"), False)
+    s.if_count(s.match(s.file_ext(INPUT), r"^(txt|rtf|rtfd|html?)$"), True)
+    s.textvar("Вид", "текст")
+    s.else_()
+    s.textvar("Вид", "файл")
+    s.end()
+    s.end()
+
+    s.if_(V("Вид"), IS, "ссылка")
+    s.textvar("Приложение", "Ссылка: ", V("Ссылка"))
+    s.else_()
+    s.if_(V("Вид"), IS, "фото")
+    s.setvar("Картинки", s.images_from(INPUT))
     # «Объекты в диапазоне 1–10» падает, если фото меньше 10, — диапазон только когда их больше
     s.setvar("Фото_до10", V("Картинки"))
     s.if_count(s.match(s.count(V("Картинки")), r"^([1-9]|10)$"), False)
@@ -432,9 +477,7 @@ def share_shortcut():
     n = s.count(V("СписокФайлов"))
     s.textvar("Приложение", "Фото: ", n)
     s.else_()
-    ext = s.file_ext(INPUT)
-    is_text = s.match(ext, r"^(txt|rtf|rtfd|html?)$")
-    s.if_count(is_text, True)
+    s.if_(V("Вид"), IS, "текст")
     t = s.text_from(INPUT)
     t = s.match(t, r"^[\s\S]{1,4000}")
     s.textvar("Приложение", "Текст: ", t)
@@ -455,7 +498,8 @@ def share_shortcut():
     s.textvar("Текст_команды", V("Комментарий"), "\n\n", V("Приложение"))
     github_dispatch(s, [("text", "text", (V("Текст_команды"),)),
                         ("text", "files", (V("Файлы"),)),
-                        ("text", "source", "share")])
+                        ("text", "source", "share"),
+                        ("text", "input", (V("Типы"), " → ", V("Вид")))])  # для разбора в логе прогона
     return s
 
 
