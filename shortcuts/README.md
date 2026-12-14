@@ -27,13 +27,13 @@
 
 1. Терминал:
    ```bash
-   git clone https://github.com/chinakkk/assistant.git ~/assistant
-   cp ~/assistant/shortcuts/secrets.example.json ~/assistant/shortcuts/secrets.json
-   open -e ~/assistant/shortcuts/secrets.json
+   git clone https://github.com/chinakkk/assistant.git ~/assistant-code
+   cp ~/assistant-code/shortcuts/secrets.example.json ~/assistant-code/shortcuts/secrets.json
+   open -e ~/assistant-code/shortcuts/secrets.json
    ```
 2. В `secrets.json` заменить `ВСТАВЬ_…` своими значениями (где взять — [docs/shortcut.md](../docs/shortcut.md)),
    поправить адреса в `places`, сохранить.
-3. Finder → `~/assistant/shortcuts` → двойной клик по **«Собрать.command»**.
+3. Finder → `~/assistant-code/shortcuts` → двойной клик по **«Собрать.command»**.
 
 Если macOS попросит установить «инструменты командной строки» (для `git` и `python3`) — согласиться.
 На Mac должен быть выполнен вход в iCloud: без него `shortcuts sign` не подписывает.
