@@ -77,7 +77,8 @@ def dfield(items):
 
 
 class Shortcut:
-    def __init__(self):
+    def __init__(self, version=""):
+        self.version = version  # дописывается в каждое уведомление: видно, какая версия на iPhone
         self.actions = []
         self.stack = []
 
@@ -99,7 +100,7 @@ class Shortcut:
     def textvar(self, name, *parts):
         self.setvar(name, self.text(*parts))
 
-    def dictate(self, stop="After Pause"):
+    def dictate(self, stop="On Tap"):
         """stop: "After Pause" — сама после паузы; "On Tap" — только по нажатию «Стоп»."""
         return self.add("dictatetext", {"WFSpeechLanguage": "ru-RU",
                                         "WFDictateTextStopListening": stop},
@@ -168,6 +169,8 @@ class Shortcut:
                         "URL Encoded Text")
 
     def notify(self, *parts):
+        if self.version:
+            parts = parts + (f" · {self.version}",)
         self.add("notification", {"WFNotificationActionBody": tstr(*parts),
                                   "WFNotificationActionSound": False})
 
@@ -246,6 +249,12 @@ class Shortcut:
     def end(self):
         kind, gid = self.stack.pop()
         self.add(kind, {"GroupingIdentifier": gid, "WFControlFlowMode": 2})
+
+    def if_count(self, src, nonzero=True):
+        """«Если» по количеству: «Подсчитать» → текст → «является / не является» 0. Условия «имеет любое
+        значение» (100/101) на iPhone ненадёжны: пустая команда с ними уходила в ветку карт."""
+        n = self.text(self.count(src))
+        self.if_(n, self.IS_NOT if nonzero else self.IS, "0")
 
     def repeat_each(self, src):
         gid = str(uuid.uuid4()).upper()

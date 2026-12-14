@@ -30,6 +30,8 @@ for path in sys.argv[1:]:
         walk(p, chk)
         if ident.endswith('setvariable') or ident.endswith('appendvariable'): setvars.add(p['WFVariableName'])
         seen_uuid.add(p['UUID'])
+        if p.get('WFCondition') in (100, 101):  # «имеет любое значение»: на iPhone ненадёжно — if_count()
+            errs.append(f'{i} condition has-any-value: use if_count')
         mode = p.get('WFControlFlowMode')
         if mode == 0: stack.append((ident, p['GroupingIdentifier']))
         elif mode == 1:
