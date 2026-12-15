@@ -28,10 +28,33 @@ runs:
           echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         } >> "$GITHUB_ENV"
 
+    # «Клод, сделай так, чтобы …» — доработка самого ассистента: уходит в отдельный workflow данных improve.yml
+    # (план с кнопками, ожидание ответа и код не укладываются в лимит этой команды). Только у владельца кода —
+    # если есть секрет ASSISTANT_DEV_TOKEN; у остальных такая фраза — обычная команда (уйдёт в бэклог).
+    - name: Доработка ассистента?
+      id: improve
+      if: inputs.background == '' && github.event.client_payload.source != 'share'
+      shell: bash
+      env:
+        CMD_TEXT: ${{ inputs.text }}
+        HAS_DEV: ${{ fromJSON(inputs.secrets).ASSISTANT_DEV_TOKEN && '1' || '' }}
+        SILENT: ${{ inputs.silent }}
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+      run: |
+        [ -n "$HAS_DEV" ] || exit 0
+        REQ="$(python3 .assistant/scripts/improve.py detect)" || exit 0
+        if [ "$SILENT" = "true" ]; then echo "Проверка: доработка «$REQ» не запускается"; echo "🛠 (проверка) доработка: $REQ" > "$RUNNER_TEMP/reply.txt"
+        else
+          jq -n --arg t "$REQ" '{event_type: "improve", client_payload: {text: $t}}' | gh api -X POST "repos/$REPO/dispatches" --input -
+          echo "🛠 Принял доработку — через 1–3 минуты пришлю план с кнопками." > "$RUNNER_TEMP/reply.txt"
+        fi
+        echo "forwarded=true" >> "$GITHUB_OUTPUT"
+
     # Команды подряд идут параллельно. Ещё идёт более ранняя — агент узнает об этом и подождёт её (wait_prev.sh),
     # только если команда от неё зависит: «отправь Алике то же, что Диасу».
     - name: Более ранние команды ещё идут?
-      if: inputs.background == ''
+      if: inputs.background == '' && steps.improve.outputs.forwarded != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -42,7 +65,7 @@ runs:
     # Фото и файлы с телефона: Быстрая команда загружает их в чат с ботом и передаёт file_id
     # (client_payload.files). Скачиваем в .inbox/ — агент получит список в промпте.
     - name: Вложения
-      if: github.event_name == 'repository_dispatch'
+      if: github.event_name == 'repository_dispatch' && steps.improve.outputs.forwarded != 'true'
       shell: bash
       env:
         PAYLOAD: ${{ toJSON(github.event.client_payload) }}
@@ -54,11 +77,13 @@ runs:
           python3 .assistant/scripts/attachments.py | tee "$RUNNER_TEMP/attachments.txt"
 
     - uses: actions/setup-node@v4
+      if: steps.improve.outputs.forwarded != 'true'
       with:
         node-version: 22
 
     # Движок — переменная AI_ENGINE репозитория данных: claude (по умолчанию, подписка Claude) или gemini (ключ Gemini API).
     - name: Установить движок
+      if: steps.improve.outputs.forwarded != 'true'
       shell: bash
       env:
         AI_ENGINE: ${{ fromJSON(inputs.vars).AI_ENGINE || 'claude' }}
@@ -70,6 +95,7 @@ runs:
 
     - name: Агент выполняет команду
       id: claude
+      if: steps.improve.outputs.forwarded != 'true'
       shell: bash
       env:
         CMD_TEXT: ${{ inputs.text }}
