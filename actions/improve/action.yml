@@ -1,0 +1,67 @@
+name: Ассистент — доработка голосом
+description: >
+  «Клод, сделай так, чтобы …» (actions/run пересылает такую команду сюда: event_type improve). Claude пишет план,
+  бот присылает его с кнопками «Делай / Дополнить / Отмена» и ждёт ответа; после «Делай» — код, PR и мёрж
+  в репозиторий кода. Только для владельца кода: нужен секрет ASSISTANT_DEV_TOKEN (scripts/improve.py).
+  Данные — в корне рабочей папки, код ассистента — в .assistant/.
+inputs:
+  text: {description: Просьба (без «Клод»), required: true}
+  secrets: {description: "toJSON(secrets) репозитория данных", required: true}
+  vars: {description: "toJSON(vars) репозитория данных", default: "{}"}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Подготовка
+      shell: bash
+      env:
+        TZ_VAR: ${{ fromJSON(inputs.vars).ASSISTANT_TZ || 'Asia/Almaty' }}
+      run: |
+        npm install -g @anthropic-ai/claude-code
+        # Репозиторий кода — тот, откуда взят .assistant/; свежий клон без ключей (код публичный).
+        CODE_REPO="$(git -C .assistant config --get remote.origin.url | sed -E 's#^https://github.com/##; s#\.git$##')"
+        git clone -q --depth 20 "https://github.com/$CODE_REPO" "$RUNNER_TEMP/code"
+        git -C "$RUNNER_TEMP/code" config user.name "assistant-bot"
+        git -C "$RUNNER_TEMP/code" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        {
+          echo "CODE_REPO=$CODE_REPO"
+          echo "CODE_DIR=$RUNNER_TEMP/code"
+          echo "TZ=$TZ_VAR"
+          echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        } >> "$GITHUB_ENV"
+
+    - name: План, кнопки, код, PR
+      id: improve
+      shell: bash
+      env:
+        REQUEST: ${{ inputs.text }}
+        TELEGRAM_BOT_TOKEN: ${{ fromJSON(inputs.secrets).TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ fromJSON(inputs.secrets).TELEGRAM_CHAT_ID }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ fromJSON(inputs.secrets).CLAUDE_CODE_OAUTH_TOKEN }}
+        ASSISTANT_DEV_TOKEN: ${{ fromJSON(inputs.secrets).ASSISTANT_DEV_TOKEN }}
+        IMPROVE_MODEL: ${{ fromJSON(inputs.vars).IMPROVE_MODEL }}
+        IMPROVE_WAIT_MIN: ${{ fromJSON(inputs.vars).IMPROVE_WAIT_MIN }}
+      run: python3 .assistant/scripts/improve.py run
+
+    - name: Сохранить прогон и расход токенов
+      if: always()
+      shell: bash
+      env:
+        CMD_TEXT: "Клод, ${{ inputs.text }}"
+        CLAUDE_OUTCOME: ${{ steps.improve.outcome }}
+        SCRUB_JSON: ${{ inputs.secrets }}
+      run: |
+        [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
+        python3 .assistant/scripts/run_record.py "$RUNNER_TEMP/claude.jsonl" "$RUNNER_TEMP/reply.txt" || echo "::warning::Прогон не сохранён"
+
+    - name: Сохранить изменения (список доработок, настройки)
+      if: always()
+      shell: bash
+      env:
+        CMD_TEXT: ${{ inputs.text }}
+      run: |
+        .assistant/scripts/commit_data.sh "improve: ${CMD_TEXT:0:70}"
