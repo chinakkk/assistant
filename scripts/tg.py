@@ -5,6 +5,7 @@
   python3 scripts/tg.py send-outbox FILE    — в CI: отправить сообщения, которые подготовил агент
   python3 scripts/tg.py contacts            — проверить, кого видит ассистент (локально, с TG_* в окружении)
   python3 scripts/tg.py dupes               — контакты с одинаковыми именами (локально, с TG_* в окружении)
+  python3 scripts/tg.py groups              — группы, куда владелец чаще пишет, и чем мешают их названия
 
 `98 ⚙️ Настройки/Контакты Telegram.json` в репозитории данных: ключ — как владелец называет человека, `to` — @ник или id, либо `contact` — имя контакта
 как оно записано в Telegram («Саня»), либо `chat` — название группы/канала. Записи из этого файла приоритетнее: если имя
@@ -254,6 +255,72 @@ def dupes_report(candidates: list[dict]) -> list[str]:
     return lines
 
 
+GROUPS_TOP = 15
+GROUPS_SCAN = 60  # сколько последних чатов-групп проверять
+GROUPS_DAYS = 30
+
+
+def name_problems(c: dict, candidates: list[dict]) -> list[str]:
+    """Чем название группы мешает найти её голосом."""
+    title = c["names"][0]
+    q = norm(title)
+    if not re.search(r"[a-zа-я]", q):
+        return ["в названии нет слов (одни эмодзи/цифры) — голосом не назвать"]
+    out = []
+    if re.search(r"[a-z]", q):
+        out.append(f"латиница — голосом скажи «{translit(q)}»")
+    if re.search(r"\d", q):
+        out.append("цифры в названии — диктовка может записать их словами")
+    if len(q.split()) > 3:
+        out.append("длинное — говори «в группу …» и пару слов из названия")
+    others = [o for o in candidates if o["key"] != c["key"] and not o.get("pinned")]
+    people = [o["label"] for o in others if not o.get("group") and score(title, o["names"]) >= 1.5]
+    if people:
+        out.append(f"совпадает с контактом ({people[0]}) — без «в группу» не уйдёт")
+    groups = [o["label"] for o in others if o.get("group") and score(title, o["names"]) >= 1.5]
+    if groups:
+        out.append(f"похожа на {groups[0]} — путаница")
+    return out
+
+
+async def groups_report(client, candidates: list[dict]) -> list[str]:
+    """Группы, куда владелец писал за последние дни (по числу его сообщений), и проблемы их названий."""
+    from telethon.tl.functions.messages import SearchRequest
+    from telethon.tl.types import InputMessagesFilterEmpty, InputPeerSelf
+
+    since = datetime.now(ZoneInfo("UTC")) - timedelta(days=GROUPS_DAYS)
+    groups = [c for c in candidates if c.get("group") and not c.get("pinned")][:GROUPS_SCAN]
+    counted = []
+    for c in groups:
+        try:
+            res = await client(SearchRequest(
+                peer=c["entity"], q="", filter=InputMessagesFilterEmpty(), min_date=since, max_date=None,
+                offset_id=0, add_offset=0, limit=1, max_id=0, min_id=0, hash=0, from_id=InputPeerSelf()))
+            n = getattr(res, "count", len(getattr(res, "messages", [])))
+        except Exception:  # noqa: BLE001
+            continue
+        if n:
+            counted.append((n, c))
+    if not counted:
+        return [f"👥 За {GROUPS_DAYS} дней ты не писал в группы (проверено последних {len(groups)})."]
+    counted.sort(key=lambda x: -x[0])
+    pinned = {c["key"]: c["names"][0] for c in candidates if c.get("pinned") and c.get("group")}
+    lines = [f"👥 Группы, куда ты чаще пишешь (сообщений за {GROUPS_DAYS} дней):"]
+    bad = 0
+    for n, c in counted[:GROUPS_TOP]:
+        probs = [] if c["key"] in pinned else name_problems(c, candidates)
+        bad += bool(probs)
+        mark = ("⚠️ " + "; ".join(probs) if probs else
+                f"✅ закреплено как «{pinned[c['key']]}»" if c["key"] in pinned else "✅ ок")
+        lines.append(f"• {c['label']} — {n}: {mark}")
+    if bad:
+        lines.append("Переименовывать группу не обязательно (это увидят все участники): скажи разработчику, "
+                     "как ты её называешь, — он закрепит имя в «Контакты Telegram.json».")
+    else:
+        lines.append("Названия понятные — говори «напиши в группу …».")
+    return lines
+
+
 # ── Команды ──────────────────────────────────────────────────────────────────
 
 
@@ -327,8 +394,8 @@ def read_outbox(path: str) -> list[dict]:
         raise ValueError("ожидался список сообщений")
     clean = []
     for it in items:
-        if isinstance(it, dict) and it.get("report") == "duplicates":
-            clean.append({"report": "duplicates"})
+        if isinstance(it, dict) and it.get("report") in ("duplicates", "groups"):
+            clean.append({"report": it["report"]})
             continue
         to, text = str(it.get("to", "")).strip(), str(it.get("text", "")).strip()
         to, group_word = split_group(to)
@@ -386,6 +453,9 @@ async def send_outbox(path: str) -> list[str]:
         for it in items:
             if it.get("report") == "duplicates":
                 lines += dupes_report(candidates)
+                continue
+            if it.get("report") == "groups":
+                lines += await groups_report(client, candidates)
                 continue
             who, many = pick(it["to"], candidates, it.get("group", False))
             if who is None:
@@ -449,6 +519,14 @@ async def dupes() -> None:
         print("\n".join(dupes_report(await build_candidates(client))))
 
 
+async def groups() -> None:
+    client, missing = client_from_env()
+    if client is None:
+        sys.exit(f"Нет переменных: {', '.join(missing)}")
+    async with client:
+        print("\n".join(await groups_report(client, await build_candidates(client))))
+
+
 async def contacts() -> None:
     client, missing = client_from_env()
     if client is None:
@@ -466,6 +544,8 @@ def main() -> None:
         asyncio.run(contacts())
     elif cmd == "dupes":
         asyncio.run(dupes())
+    elif cmd == "groups":
+        asyncio.run(groups())
     elif cmd == "send-outbox" and len(sys.argv) == 3:
         for line in asyncio.run(send_outbox(sys.argv[2])):
             print(line)
