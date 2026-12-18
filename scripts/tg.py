@@ -7,10 +7,14 @@
   python3 scripts/tg.py dupes               — контакты с одинаковыми именами (локально, с TG_* в окружении)
 
 `98 ⚙️ Настройки/Контакты Telegram.json` в репозитории данных: ключ — как владелец называет человека, `to` — @ник или id, либо `contact` — имя контакта
-как оно записано в Telegram («Саня»). Записи из этого файла приоритетнее: если имя подходит нескольким контактам,
-а одному из них оно задано здесь, сообщение уходит ему.
+как оно записано в Telegram («Саня»), либо `chat` — название группы/канала. Записи из этого файла приоритетнее: если имя
+подходит нескольким контактам, а одному из них оно задано здесь, сообщение уходит ему.
 
-Элемент .outbox/telegram.json: {"to": "Маша", "text": "…"}; необязательно "files": [".inbox/1.jpg", …] — фото/файлы
+Группы и каналы (где владелец может писать) — из его чатов в Telegram. Чтобы случайно не написать в группу вместо
+человека, группа подходит только по точному названию (с точностью до падежей и эмодзи), а по части названия —
+только если просили именно в группу: `"group": true` в элементе или «группа/чат/канал …» в `to`.
+
+Элемент .outbox/telegram.json: {"to": "Маша", "text": "…"}; необязательно "group": true — получатель группа/канал; "files": [".inbox/1.jpg", …] — фото/файлы
 (до 10, только из репозитория данных), "at": "2026-12-11T09:00" — отложенная отправка (время владельца, TZ):
 сообщение ляжет в «Запланированные» чата, и Telegram отправит его сам.
 
@@ -102,9 +106,26 @@ def score(query: str, names: list[str]) -> float:
     return 0
 
 
-def pick(query: str, candidates: list[dict]) -> tuple[dict | None, list[dict]]:
-    """Один лучший кандидат или (None, все подходящие) — тогда не отправляем."""
-    scored = [(score(query, c["names"]), c) for c in candidates]
+_GROUP_WORD = re.compile(r"^\s*(?:в\s+)?(?:группу|группа|группе|чат|чате|канал|канале|беседу|беседа|беседе)\s+", re.I)
+
+
+def split_group(to: str) -> tuple[str, bool]:
+    """«группа Волки» / «в чат Волки» → («Волки», True)."""
+    rest = _GROUP_WORD.sub("", to, count=1)
+    rest = rest.strip(" «»\"'")
+    return (rest, True) if rest != to and rest else (to, False)
+
+
+def pick(query: str, candidates: list[dict], group: bool = False) -> tuple[dict | None, list[dict]]:
+    """Один лучший кандидат или (None, все подходящие) — тогда не отправляем.
+    group — просили именно в группу/канал: ищем только среди них, и по части названия тоже."""
+    pool = [c for c in candidates if c.get("group")] if group else candidates
+    scored = []
+    for c in pool:
+        s = score(query, c["names"])
+        if c.get("group") and not group and not c.get("pinned") and s < 1.5:
+            s = 0  # «Маша» не должна уйти в группу «ДР Маши»
+        scored.append((s, c))
     best = max((s for s, _ in scored), default=0)
     if best == 0:
         return None, []
@@ -132,6 +153,45 @@ def user_label(u) -> str:
     return f"{name} (@{u.username})" if u.username else name
 
 
+def is_group(ent) -> bool:
+    return not hasattr(ent, "first_name")  # Chat или Channel, а не User
+
+
+def entity_label(ent) -> str:
+    if not is_group(ent):
+        return user_label(ent)
+    kind = "канал" if getattr(ent, "broadcast", False) else "группа"
+    return f"{kind} «{getattr(ent, 'title', '') or ent.id}»"
+
+
+def entity_key(ent):
+    return ("g", ent.id) if is_group(ent) else ent.id
+
+
+def can_write(ent) -> bool:
+    """Группа, где владелец участник, или канал, где он может публиковать."""
+    if getattr(ent, "left", False) or getattr(ent, "deactivated", False) or getattr(ent, "migrated_to", None):
+        return False
+    if getattr(ent, "broadcast", False):
+        rights = getattr(ent, "admin_rights", None)
+        return bool(getattr(ent, "creator", False) or (rights and rights.post_messages))
+    return True
+
+
+async def build_groups(client) -> list[dict]:
+    out = []
+    try:
+        async for d in client.iter_dialogs(limit=1000):
+            ent = d.entity
+            if not is_group(ent) or not can_write(ent) or not getattr(ent, "title", ""):
+                continue
+            out.append({"key": entity_key(ent), "entity": ent, "label": entity_label(ent),
+                        "names": [ent.title], "group": True})
+    except Exception as e:  # noqa: BLE001 — без групп люди всё равно найдутся
+        print(f"Группы не загружены: {e}", file=sys.stderr)
+    return out
+
+
 async def build_candidates(client) -> list[dict]:
     from telethon.tl.functions.contacts import GetContactsRequest
 
@@ -145,14 +205,19 @@ async def build_candidates(client) -> list[dict]:
             {"key": u.id, "entity": u, "label": user_label(u),
              "names": [u.first_name or "", u.last_name or "", full, u.username or ""]}
         )
+    out += await build_groups(client)
     for name, spec in load_aliases().items():
         target = spec.get("to") if isinstance(spec, dict) else spec
         aliases = spec.get("aliases", []) if isinstance(spec, dict) else []
         contact = spec.get("contact") if isinstance(spec, dict) else None
-        if contact:  # привязка к контакту по имени, как он записан в Telegram
-            found = [c for c in out if not c.get("pinned") and norm(contact) in {norm(n) for n in c["names"] if n}]
+        chat = spec.get("chat") if isinstance(spec, dict) else None
+        if contact or chat:  # привязка к контакту или группе по имени, как оно записано в Telegram
+            want = norm(contact or chat)
+            found = [c for c in out if not c.get("pinned") and bool(c.get("group")) == bool(chat)
+                     and want in {norm(n) for n in c["names"] if n}]
             if len(found) != 1:
-                print(f"Контакты Telegram.json: «{name}» → контакт «{contact}»: найдено {len(found)}", file=sys.stderr)
+                what = "группа" if chat else "контакт"
+                print(f"Контакты Telegram.json: «{name}» → {what} «{contact or chat}»: найдено {len(found)}", file=sys.stderr)
                 continue
             out.append({**found[0], "names": [name, *aliases], "pinned": True})
             continue
@@ -163,8 +228,8 @@ async def build_candidates(client) -> list[dict]:
         except Exception as e:  # noqa: BLE001
             print(f"Контакты Telegram.json: «{name}» → {target}: не найден ({e})", file=sys.stderr)
             continue
-        label = user_label(ent) if hasattr(ent, "first_name") else getattr(ent, "title", str(target))
-        out.append({"key": ent.id, "entity": ent, "label": label, "names": [name, *aliases], "pinned": True})
+        out.append({"key": entity_key(ent), "entity": ent, "label": entity_label(ent), "names": [name, *aliases],
+                    "pinned": True, "group": is_group(ent)})
     return out
 
 
@@ -173,7 +238,7 @@ def dupes_report(candidates: list[dict]) -> list[str]:
     groups: dict[str, dict] = {}
     pinned_names = {norm(n) for c in candidates if c.get("pinned") for n in c["names"] if n}
     for c in candidates:
-        if c.get("pinned"):
+        if c.get("pinned") or c.get("group"):
             continue
         first = norm(c["names"][0] or c["names"][2]).split(" ")[0] if (c["names"][0] or c["names"][2]) else ""
         if first:
@@ -266,6 +331,7 @@ def read_outbox(path: str) -> list[dict]:
             clean.append({"report": "duplicates"})
             continue
         to, text = str(it.get("to", "")).strip(), str(it.get("text", "")).strip()
+        to, group_word = split_group(to)
         names = it.get("files") or []
         names = [names] if isinstance(names, str) else list(names)
         files, bad = [], []
@@ -274,7 +340,8 @@ def read_outbox(path: str) -> list[dict]:
             (files if f else bad).append(f or str(n))
         if not to or not (text or files or bad):
             continue
-        clean.append({"to": to, "text": text[:MAX_TEXT], "files": files, "bad_files": bad, "at": it.get("at")})
+        clean.append({"to": to, "text": text[:MAX_TEXT], "files": files, "bad_files": bad, "at": it.get("at"),
+                      "group": bool(it.get("group")) or group_word})
     return clean
 
 
@@ -320,13 +387,15 @@ async def send_outbox(path: str) -> list[str]:
             if it.get("report") == "duplicates":
                 lines += dupes_report(candidates)
                 continue
-            who, many = pick(it["to"], candidates)
+            who, many = pick(it["to"], candidates, it.get("group", False))
             if who is None:
                 if many:
                     names = ", ".join(c["label"] for c in many[:5])
-                    lines.append(f"⚠️ Не отправлено: «{it['to']}» — подходят несколько: {names}. Текст: «{short(it['text'])}»")
+                    lines.append(f"⚠️ Не отправлено: «{it['to']}» — подходят несколько: {names}. {describe(it)}")
+                elif it.get("group"):
+                    lines.append(f"⚠️ Не отправлено: группы или канала «{it['to']}» нет в чатах. {describe(it)}")
                 else:
-                    lines.append(f"⚠️ Не отправлено: «{it['to']}» нет в контактах. Текст: «{short(it['text'])}»")
+                    lines.append(f"⚠️ Не отправлено: «{it['to']}» нет ни в контактах, ни среди групп. {describe(it)}")
                 continue
             if it["bad_files"]:
                 lines.append(f"⚠️ Не найдены или недоступны файлы для «{it['to']}»: {', '.join(it['bad_files'])}")
